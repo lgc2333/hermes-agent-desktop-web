@@ -8,11 +8,11 @@
 ## 1. Subtree 基准（Baseline）
 
 - 上游仓库：https://github.com/NousResearch/hermes-agent.git
-- 基准提交：`a428f5344f777ccafe389c79d5b09384abef1437`(上游 tag **v0.23.5**，2026-11-28)
+- 基准提交：`a6d60eda2aa6d0bf59189a79647ca8e35600a141`(上游 tag **v0.23.6**，2026-12-02)
 - vendor/hermes-desktop：上游 `apps/desktop`（含 src/ 渲染层、scripts/、vite.config.ts 等）
 - vendor/hermes-shared：上游 `apps/shared`（`@hermes/shared` 源码）
 - 引入方式：`git subtree add --squash`（对过滤提交执行，见 §2）
-- 当前子树 split：hermes-desktop: `09664b8a165219459a2bb7763a41d9aa8a39fbc3`；hermes-shared: `7869a5ad2570f7fe7ba5c333d624512caaf448c5`
+- 当前子树 split：hermes-desktop: `be627dd1cacd0f9364b42d5b2d8a2d98ab62c991`；hermes-shared: `4c6c3ca3566deeea7683041c6c4efeac9c473c57`
 
 ### 2. 引入方式说明（重要）
 
