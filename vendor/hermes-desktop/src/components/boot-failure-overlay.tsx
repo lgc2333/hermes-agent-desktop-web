@@ -26,7 +26,7 @@ import {
   isRemoteConfig,
   isRemoteReauthFailure,
   signInLabel,
-  sshFailureMessage
+  sshBootFailureHeadline
 } from './boot-failure-reauth'
 
 // The recovery "Gateway settings" view embeds the real Settings → Gateway panel
@@ -232,6 +232,7 @@ export function BootFailureOverlay() {
   // to the full Settings page (keeps the user on the recovery surface, no z-index
   // juggling, no second connection form to maintain).
   const [view, setView] = useState<RecoveryView>('recovery')
+  // A Hermes Cloud browser sign-in started from this card is pending.
   // Dismissal hides the modal only. The latched boot error stays so recovery
   // can return, and a later clear or a different error shows the overlay again.
   const [dismissedError, setDismissedError] = useState<string | null>(null)
@@ -438,7 +439,7 @@ export function BootFailureOverlay() {
   // into one plain sentence, raw output collapsed underneath (desktop-05).
   const failureCopy: LocalBootFailureCopy =
     connectionConfig?.mode === 'ssh'
-      ? { headline: sshFailureMessage(connectionConfig, boot.error, t.settings.gateway), rawDetail: null }
+      ? { headline: sshBootFailureHeadline(connectionConfig, boot.error, t.settings.gateway, boot.errorKind), rawDetail: null }
       : localBootFailureCopy(boot.error, t.boot.causes)
 
   const label = signInLabel(remoteReauth, {
@@ -485,7 +486,7 @@ export function BootFailureOverlay() {
             {copy.back}
           </button>
           <div className="min-h-0 flex-1 pt-4">
-            <Suspense fallback={<Loader className="mx-auto my-16 size-6 text-(--ui-text-tertiary)" />}>
+            <Suspense fallback={<Loader className="mx-auto my-16 grid size-6 text-(--ui-text-tertiary)" />}>
               <GatewaySettings embedded />
             </Suspense>
           </div>
@@ -531,7 +532,7 @@ export function BootFailureOverlay() {
           <div className="grid gap-2">
             <div className="flex flex-wrap gap-2">
               {actions.map(action => (
-                <Button disabled={Boolean(busy)} key={action.key} onClick={action.onClick} variant={action.variant}>
+                <Button data-boot-action={action.key} disabled={Boolean(busy)} key={action.key} onClick={action.onClick} variant={action.variant}>
                   {action.busy && busy === action.busy ? <Loader2 className="animate-spin" /> : action.icon}
                   {action.label}
                 </Button>
@@ -544,6 +545,7 @@ export function BootFailureOverlay() {
             {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
           </div>
 
+
           {logs.length > 0 ? (
             <div className="grid gap-2">
               <Button
@@ -555,7 +557,14 @@ export function BootFailureOverlay() {
               >
                 {showLogs ? copy.hideRecentLogs : copy.showRecentLogs}
               </Button>
-              {showLogs ? <LogView className="max-h-48">{logs.slice(-40).join('')}</LogView> : null}
+              {showLogs ? (
+                <LogView className="max-h-48">
+                  {logs
+                    .slice(-40)
+                    .map(line => line.replace(/\r?\n$/, ''))
+                    .join('\n')}
+                </LogView>
+              ) : null}
             </div>
           ) : null}
         </div>
