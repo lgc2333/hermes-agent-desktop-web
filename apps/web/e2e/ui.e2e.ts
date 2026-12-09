@@ -8,7 +8,7 @@ import {
   getConfig,
   saveOauthConnection,
 } from './helpers/bridge'
-import { sendChat } from './helpers/chat'
+import { dismissPortalWelcome, sendChat } from './helpers/chat'
 import { readRegistry } from './helpers/registry'
 
 // From cdp-ui.mjs — UI-layer OAuth: settings "Sign in" → chat → refresh keep.
@@ -74,6 +74,7 @@ test.describe('ui: settings OAuth sign-in + chat + persistence', () => {
 
     await test.step('streams a chat reply typed in the composer', async () => {
       await gotoHash(page, '#/')
+      await dismissPortalWelcome(page)
       await sendChat(page, 'hello from m3 ui')
       await waitForBodyText(page, 'Hello from the mock gateway', {
         timeout: 30000,

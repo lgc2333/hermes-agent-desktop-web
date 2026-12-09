@@ -2,7 +2,7 @@ import { test, expect } from './fixtures'
 import type { Page } from './fixtures'
 import { startMock, stopByPort, waitForHttp } from './helpers/topology'
 import { waitForReady, gotoHash } from './helpers/bridge'
-import { sendChat } from './helpers/chat'
+import { dismissPortalWelcome, sendChat } from './helpers/chat'
 
 /**
  * ADR-0028：Web 端链接默认落点 = 外部浏览器（Web 构建默认开启
@@ -77,6 +77,7 @@ test.describe('links: Web 端默认落点 = 外部浏览器（ADR-0028）', () =
     // 与 reconnect/smoke 同款：不清注册表——boot 的默认 seed（VITE_MOCK_GATEWAY_WS）
     // 就指向本 worker 的 token mock；清注册表会把应用打回 onboarding。
     await gotoHash(page, '#/')
+    await dismissPortalWelcome(page)
 
     await test.step('聊天回复里的外链渲染为可点击链接', async () => {
       await sendChat(page, 'link-probe: give me a link')

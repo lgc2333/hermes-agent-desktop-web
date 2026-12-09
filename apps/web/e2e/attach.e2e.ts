@@ -8,7 +8,7 @@ import {
   waitForGatewayStatus,
   poll,
 } from './helpers/bridge'
-import { sendChat } from './helpers/chat'
+import { dismissPortalWelcome, sendChat } from './helpers/chat'
 
 // From cdp-attach.mjs — M8 / ADR-0020: 把非图片文件拖到 composer，出现 chip，发送，
 // mock gateway 把字节落盘到 temp/mock-attachments/。直接向聊天编辑器派发携带真实 File 的
@@ -36,6 +36,7 @@ test.describe('attach: non-image file → chip → send → gateway lands it (AD
     await page.goto(stack.appUrl)
     await waitForReady(page)
     await waitForGatewayStatus(page)
+    await dismissPortalWelcome(page)
 
     await test.step('attaches a non-image file via a drop (chip appears)', async () => {
       const bytes = fs.readFileSync(filePath)
