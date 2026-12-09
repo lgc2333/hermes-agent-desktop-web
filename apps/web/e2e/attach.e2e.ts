@@ -8,10 +8,10 @@ import {
   waitForGatewayStatus,
   poll,
 } from './helpers/bridge'
+import { sendChat } from './helpers/chat'
 
 // From cdp-attach.mjs — M8 / ADR-0020: 把非图片文件拖到 composer，出现 chip，发送，
-// mock gateway 把字节落盘到 temp/mock-attachments/。应用通过 [data-slot="composer-bounds"]
-// 上的 DnD drop handler 接受文件（没有 <input type="file">），所以用携带真实 File 的
+// mock gateway 把字节落盘到 temp/mock-attachments/。直接向聊天编辑器派发携带真实 File 的
 // DataTransfer 派发 drop DragEvent——与 cdp-attach.mjs 走 CDP 的机制一致。
 // 用 plain token mock。
 
@@ -46,9 +46,9 @@ test.describe('attach: non-image file → chip → send → gateway lands it (AD
           const file = new File([raw], name, { type })
           const dt = new DataTransfer()
           dt.items.add(file)
-          const target =
-            document.querySelector('[data-slot="composer-bounds"]') ||
-            document.querySelector('[data-chat-surface]')
+          const target = document.querySelector(
+            '[data-slot="composer-rich-input"][contenteditable="true"]',
+          )
           if (!target) return { ok: false, reason: 'no drop-zone element' }
           target.dispatchEvent(
             new DragEvent('drop', {
@@ -70,19 +70,7 @@ test.describe('attach: non-image file → chip → send → gateway lands it (AD
     })
 
     await test.step('sends the message and the mock gateway lands the file under temp/mock-attachments/', async () => {
-      // 聚焦 composer（最大的可见 contenteditable），输入消息并发送。
-      await page.evaluate(() => {
-        const el = [...document.querySelectorAll('[contenteditable="true"]')].find(
-          (e) => e.getBoundingClientRect().width > 50,
-        ) as HTMLElement | undefined
-        if (el) {
-          el.focus()
-          el.textContent = ''
-        }
-      })
-      await page.keyboard.insertText('here is my report file')
-      await page.waitForTimeout(300)
-      await page.keyboard.press('Enter')
+      await sendChat(page, 'here is my report file')
 
       // 消息流式回复。
       await waitForBodyText(page, 'Hello from the mock gateway', {

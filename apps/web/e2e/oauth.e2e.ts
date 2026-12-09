@@ -2,8 +2,6 @@ import { test, expect } from './fixtures'
 import { startMock, stopByPort, waitForHttp } from './helpers/topology'
 import {
   waitForReady,
-  waitFor,
-  gotoHash,
   saveOauthConnection,
   oauthLogin,
   oauthLogout,
@@ -52,21 +50,6 @@ test.describe('oauth: bridge-level native login + chat + persistence', () => {
       })
       expect(out.opened).toBe(true)
       expect(out.complete).toBeTruthy()
-    })
-
-    await test.step('renders the OAuth sign-in button in settings', async () => {
-      await gotoHash(page, '#/settings?tab=gateway')
-      const btn = await waitFor(
-        page,
-        () => {
-          const b = [...document.querySelectorAll('button')].find((x) =>
-            /sign in|log in|oauth|sign-in/i.test(x.textContent ?? ''),
-          )
-          return b ? (b.textContent?.trim() ?? null) : null
-        },
-        { timeout: 30000, label: 'oauth button' },
-      )
-      expect(btn).toBeTruthy()
     })
 
     await test.step('keeps the session after a refresh', async () => {

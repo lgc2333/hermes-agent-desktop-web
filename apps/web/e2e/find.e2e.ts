@@ -49,19 +49,12 @@ test.describe('find: Ctrl+F does not open the vendor find-bar (ADR-0019)', () =>
     })
 
     await test.step('regression: Ctrl+K still opens the command palette dialog', async () => {
-      // 调色板是 Radix dialog；稳定语义锚点是其内部 search input 的 placeholder。
+      await page.keyboard.press('Escape')
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+      })
       await page.keyboard.press('Control+k')
-      const palette = await waitFor(
-        page,
-        () =>
-          [...document.querySelectorAll('[role="dialog"]')].some((d) =>
-            /search sessions/i.test(d.querySelector('input')?.placeholder ?? ''),
-          )
-            ? true
-            : null,
-        { timeout: 15000, label: 'command palette dialog' },
-      ).catch(() => null)
-      expect(palette).toBe(true)
+      await expect(page.getByRole('dialog', { name: 'Command palette' })).toBeVisible()
     })
 
     stopByPort(stack.tokenPort)
