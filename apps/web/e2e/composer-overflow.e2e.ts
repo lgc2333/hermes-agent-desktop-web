@@ -21,7 +21,7 @@ test.describe('composer: mobile right-hand controls stay inside the surface', ()
     await page.setViewportSize({ width: 390, height: 844 })
     startMock(stack.tokenPort)
     await waitForHttp(`${stack.tokenTarget}/api/status`)
-    await page.goto(stack.appUrl)
+    await page.goto(new URL('?shell=classic', stack.appUrl).href)
     await waitForReady(page)
     await waitForGatewayStatus(page)
     // 落到聊天页使 composer 挂载。

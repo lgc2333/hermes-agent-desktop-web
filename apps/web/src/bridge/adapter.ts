@@ -25,6 +25,7 @@ import type { AttachmentBlobStore } from './blob-store'
 import { DeniedAdapter } from './denied'
 import { GatewayAdapter } from './gateway'
 import type { WebBridgeOptions } from './gateway'
+import { createWebPreviewWatch } from './gateway/preview-watch'
 import { createWebUiPreferences } from './gateway/ui-preferences'
 
 type Bridge = Window['hermesDesktop']
@@ -38,6 +39,7 @@ export function buildWebBridge(
   // ADR-0020：附件字节存储默认 OPFS；测试注入 MemoryBlobStore（jsdom 无 OPFS）。
   const browser = new BrowserAdapter(blobStore)
   const denied = new DeniedAdapter()
+  const previewWatch = createWebPreviewWatch()
 
   /**
    * 文件 → data-url 的组合链路（浏览器虚拟路径优先，回落 gateway）。
@@ -72,9 +74,6 @@ export function buildWebBridge(
     onPowerResume: (cb) => gateway.onPowerResume(cb),
     onWindowStateChanged: (cb: (payload: HermesWindowState) => void) =>
       gateway.onWindowStateChanged(cb),
-    // onPreviewFileChanged 由 GatewayAdapter 提供（类型面要求回调参数）。
-    onPreviewFileChanged: (cb: (payload: never) => void) =>
-      gateway.onPreviewFileChanged(cb),
 
     // ── 连接设置面（类 2）──────────────────────────────────────────────────
     getConnectionConfig: () => gateway.getConnectionConfig(),
@@ -108,11 +107,14 @@ export function buildWebBridge(
     cloud: {
       status: () => gateway.cloudStatus(),
       login: async () => ({ ...(await gateway.cloudStatus()), ok: false }),
+      cancelLogin: async () => ({ cancelled: false }),
+      loginUrl: async () => ({ url: null }),
       logout: async () => ({ ...(await gateway.cloudStatus()), ok: false }),
       discover: async () => ({ agents: [] }),
       agentSignIn: async () => ({ baseUrl: '', connected: false }),
     },
     profile: {
+      downloadArchive: (name, options) => gateway.downloadProfileArchive(name, options),
       getDefault: () => gateway.getDefaultProfile(),
       setDefault: (route) => gateway.setDefaultProfile(route),
       onDefaultChanged: (cb) => gateway.onDefaultProfileChanged(cb),
@@ -156,7 +158,7 @@ export function buildWebBridge(
     // C 组：通知点击 → 渲染层跳转（浏览器只有点击语义，见 browser.ts）。
     onNotificationActivate: (callback) => browser.onNotificationActivate(callback),
     selectPaths: (options) => browser.selectPaths(options),
-    selectSavePath: () => browser.selectSavePath(),
+
     getPathForFile: () => browser.getPathForFile(),
     zoom: {
       get: () => browser.getZoom(),
@@ -216,7 +218,7 @@ export function buildWebBridge(
     // （getUserMedia 原生处理权限）；denied.ts 保留拒绝实现便于隔离测试。
     requestMicrophoneAccess: () => browser.requestMicrophoneAccess(),
     // ADR-0022：媒体播放入口——Web 桥返回同源代理流 URL（/api/proxy/media-stream）。
-    streamMediaUrl: (path) => gateway.streamMediaUrl(path),
+    getGatewayFileStreamUrl: (payload) => gateway.getGatewayFileStreamUrl(payload),
     saveImageFromUrl: (url) => browser.saveImageFromUrl(url),
     saveImageBuffer: (data, ext) => browser.saveImageBuffer(data, ext),
     saveClipboardImage: () => browser.saveClipboardImage(),
@@ -228,8 +230,7 @@ export function buildWebBridge(
     savePastedText: (text) => browser.savePastedText(text),
     // ADR-0020 附件字节存储：File 引用 / OPFS 落盘（见 browser.ts）。
     normalizePreviewTarget: (target) => denied.normalizePreviewTarget(target),
-    watchPreviewFile: (url) => denied.watchPreviewFile(url),
-    stopPreviewFileWatch: (id) => denied.stopPreviewFileWatch(id),
+    ...previewWatch,
     revealPath: (path) => denied.revealPath(path),
     openDir: (path) => denied.openDir(path),
     desktopPluginsRoot: () => denied.desktopPluginsRoot(),

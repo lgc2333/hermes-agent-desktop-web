@@ -8,11 +8,11 @@
 ## 1. Subtree 基准（Baseline）
 
 - 上游仓库：https://github.com/NousResearch/hermes-agent.git
-- 基准提交：`a6d60eda2aa6d0bf59189a79647ca8e35600a141`(上游 tag **v0.23.6**，2026-12-02)
+- 基准提交：`2e0157dd930767521e3f9ed1a7f61a7b59a0576d`（上游 tag **v1.0.0**）
 - vendor/hermes-desktop：上游 `apps/desktop`（含 src/ 渲染层、scripts/、vite.config.ts 等）
 - vendor/hermes-shared：上游 `apps/shared`（`@hermes/shared` 源码）
 - 引入方式：`git subtree add --squash`（对过滤提交执行，见 §2）
-- 当前子树 split：hermes-desktop: `be627dd1cacd0f9364b42d5b2d8a2d98ab62c991`；hermes-shared: `4c6c3ca3566deeea7683041c6c4efeac9c473c57`
+- 当前子树 split：hermes-desktop: `302d850f85e4836cb54ce7f5ea9c856b6b71a741`；hermes-shared: `4fb0a45c6c80276fbc7ef23e1ca77b04bb48d68a`
 
 ### 2. 引入方式说明（重要）
 
@@ -82,6 +82,7 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
 
 - vendor/hermes-desktop/src/components/boot-failure-overlay.tsx
   - 改动：signInRemote 统一路由到嵌入式 Gateway settings 视图（setView('connect')）——M5 起密码 reauth 如此；M6 起 OAuth reauth 同样如此（paste 提示只在 Settings/首启表单一处，无第三份并行副本）
+  - 保留 `data-boot-action`（动作 key / `logs`），Web CSS 按动作隐藏本机按钮，不依赖排列顺序。
   - 原因：Web 端 reauth 的唯一入口是设置面板里的凭据表单/登录按钮（远端浏览器够不到代理 loopback，必须经 paste）
   - 同步注意：上游若改 reauth 动作列表（如新增 cloud 直连登录流），保留该路由——
     Web 无 desktop.cloud 表面，一律走嵌入式 Gateway settings 面板；已删除 overlay
@@ -109,16 +110,6 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
   - 原因：Web 端非图片文件拖拽恢复可用（ADR-0020），图片迁移到 File 引用 / OPFS；chip 移除释放字节，残留由页面刷新兜底
   - 同步注意：桌面构建 `saveImageFile` 为 undefined → 走原 saveImageBuffer 路径，行为不变；上游若重构 attach 链路（如新增桥面方法），按"Web 专有扩展可选 + 窄回退"语义合并；`attachFileBlob` 仅浏览器 File 无路径分支生效，不触及桌面路径附加。上游的失败收集在 `stageDropForChip` 之后是 `failures.push(staged.failure)`（无 `lastFailure` 变量），Web 分支插在该行**之前**，别把整段替换成 `lastFailure = …`
 
-- vendor/hermes-desktop/src/global.d.ts
-  - 改动：`hermesDesktop` 表面新增**可选** `streamMediaUrl(path): Promise<null|string>`（ADR-0022，媒体播放入口）。桌面端 main 进程不注册该表面（保持可选）→ 桌面 `resolveMediaPlaybackSrc` 走回 `hermes-media://` 协议，行为不变；Web 桥面 adapter.ts 实现（返回同源代理流 URL）
-  - 原因：浏览器无 Electron main 进程等价物，媒体元素发不了鉴权头；把"怎么流"还给各环境，Web 返回 /api/proxy/media-stream 代理流 URL（Range/seek）
-  - 同步注意：上游若新增同名桥面，按其签名对齐即可；remove 语义=回退 hermes-media，勿覆盖
-
-- vendor/hermes-desktop/src/lib/media.ts
-  - 改动：`resolveMediaPlaybackSrc` 的 audio/video 分支先委托 `window.hermesDesktop.streamMediaUrl?.(path)`（存在且返回非 null 则用之），否则回退现有 `isRemoteGateway() ? mediaGatewayStreamUrl : mediaStreamUrl`（桌面 hermes-media:// 协议）
-  - 原因：ADR-0022 桥优先级——Web 桥面返回同源代理流 URL；桌面无该表面时零回归
-  - 同步注意：上游若改 resolveMediaPlaybackSrc 分支结构，保留"桥委托 + null/缺省回退"语义
-
 - vendor/hermes-desktop/src/store/external-links.ts
   - 改动：`$alwaysExternalLinks` 默认值改为 `import.meta.env.VITE_WEB_BUILD === '1'`（Web 构建默认开启；`storage` 事件的回落值同款）
   - 原因：Web 端内置预览面板渲染 Electron `<webview>`、preview 桥面归 denied → 默认"点击开内置预览"等于打开一个永远空白的面板；该设置短路在 `openLink` 的修饰键判定之前，开启即"一切链接点击一律外部"（ADR-0028）
@@ -128,8 +119,11 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
   - `listDeliveries` 显式传发送方 `profile`：Web 的多个 profile 共用网关 URL，次级 socket 不会自动限定 RPC 的 profile，`requestForBot` 仅在参数含该字段时改写别名。
   - 同步注意：若上游已按发送方 profile 查询，移除此补丁；回归见 `apps/web/src/teammate-waits.test.ts`。
 
+- vendor/hermes-desktop/src/app/settings/gateway-mode-section.tsx
+  - Classic 的模式卡片与 Portal 共用 `data-mode`，供 Web CSS 隐藏非远程选项。
+
 - vendor/hermes-desktop/src/lib/client-identity.ts、src/lib/host-capabilities.ts、src/store/native-notifications.ts
-  - `VITE_WEB_BUILD` 只启用 Web 客户端标识及浏览器通知权限；通知预测与设置共用 `browserNotifications` 能力。
+  - `VITE_WEB_BUILD` 启用 Web 客户端标识、浏览器通知和 `serverBackedPreviewWatch`；预览在所属网关上轮询 `/api/fs/stat`。
   - 同步注意：不要设置 `data-hermes-desktop-host="browser"`；上游该标记还会切到同源单网关模式并关闭连接管理。保留按能力分流。
 
 ## 5. 需注意的上游联动
@@ -138,9 +132,7 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
 
 - apps/web/index.html
   - Web 构建入口。原为符号链接，实测后发现构建报错。
-  - 同步注意：subtree pull 后若上游改 vendor/hermes-desktop/index.html，
-    直接照抄 vendor 版即可（Web 侧无差异需保留）。2026-10-08 上游删掉
-    `?win=intro` 预涂色例外（introReveal 面已删），本仓已照抄。
+  - 同步注意：保留 Web 入口 `/src/main.tsx`，不要复制指向 vendor `src/fonts` 的绝对 preload 路径；字体随渲染层 CSS 加载。
 
 - apps/web/package.json
   - 上游 `apps/desktop` 源码会 import 只由**上游其他 workspace** 声明、靠 monorepo 根
@@ -157,8 +149,7 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
     查上游声明处，按上游版本补进 apps/web——**不改 vendor 的 package.json**。
 
 - apps/web/src/main.tsx
-  - Web 入口：装桥（installWebBridge）→ import vendor 渲染树 + web.css，
-    顺序即桥先于渲染层就位。
+  - 先装桥和右键拦截器，再动态加载 vendor `src/entry.ts`，让启动偏好和错误回退先于渲染树。
   - 另在模块求值期先注册 `context-menu-interceptor`（`installContextMenuInterceptor`，
     早于渲染层 AppContextMenu 的 useEffect 捕获监听器），处理 Web 独有的右键
     原生菜单叠盖/文本框抢焦点问题（见 src/context-menu-interceptor.ts 头注）。
@@ -199,6 +190,8 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
     optional-chain 兜底；**必填**面 Web 有等价路径就实现（如 `savePastedText`
     → 文本落 OPFS + 返回 `web-blob://` 虚拟路径），无等价路径按拒绝类默认值 /
     no-op 回读（如 `getSecretStorageEncryption` → `{ on: false }`）。
+  - `profile.downloadArchive` 走网关的下载端点；不注册 `selectSavePath`，否则上游会选中无法落盘的桌面分支。
+  - `getGatewayFileStreamUrl` 走同源媒体代理（ADR-0022），保留上游传入的网关、profile 和会话归属。
   - 上游删掉的必填面要**一起删桥层实现**，不能留着当兼容层：`const bridge: Bridge = {…}`
     是全新对象字面量，多出的成员会触发 excess property 报错（typecheck 红）。
     **pool 面随 release 反复增删**（v0.22.1 删 → v0.22.2 回 → v0.22.5 再删，同名
@@ -218,10 +211,10 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
     `getGatewayWsUrl` 的 `/api/ws` 换成 `/api/audio/*-stream`，代理 relay 透传
     pathname，`/api/auth/ws-ticket` 签的是无名票、能开 voice stream。只有宿主自签
     socket 专用票时才必须实现）、`refreshServedProfile`（本仓 roster 直接问 gateway
-    `profiles.list`，不缓存「已服务 profile 集」）、`getGatewayFileStreamUrl` 与
+    `profiles.list`，不缓存「已服务 profile 集」）、
     `stageFileForAttach` / `getStagedFileForAttach` / `getStagedFileDisplayName`
-    （浏览器媒体/附件已由 `streamMediaUrl` + `saveImageFile`/`web-blob://` 覆盖，
-    ADR-0020/0022）、`pluginFiles` / `spellcheckDictionary`（Electron 主进程 owns
+    （浏览器附件已由 `saveImageFile`/`web-blob://` 覆盖，
+    ADR-0020）、`pluginFiles` / `spellcheckDictionary`（Electron 主进程 owns
     授权/webview 会话）。
   - 桥面类型从成员派生，勿直接 import vendor 内部类型：`HermesNotification`
     在 `vendor/hermes-desktop/electron/notification-types.ts`（`@` 别名树外）

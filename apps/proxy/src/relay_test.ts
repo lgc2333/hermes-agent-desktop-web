@@ -117,11 +117,12 @@ Deno.test(
       '/tmp/a b.ogg',
       'reviewer',
       source,
+      'chat-1',
     )
     assertStrictEquals(req.method, 'GET')
     assertStrictEquals(
       req.url,
-      'http://gw:9119/api/files/stream?path=%2Ftmp%2Fa+b.ogg&profile=reviewer',
+      'http://gw:9119/api/files/stream?path=%2Ftmp%2Fa+b.ogg&profile=reviewer&session_id=chat-1',
     )
     assertStrictEquals(req.headers.get('range'), 'bytes=0-1023')
     assertStrictEquals(req.headers.get('if-range'), 'etag-1')

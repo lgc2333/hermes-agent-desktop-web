@@ -17,7 +17,7 @@ test.describe('reconnect A: token disconnect → auto-reconnect', () => {
   test('reconnect A: token disconnect → auto-reconnect', async ({ page, stack }) => {
     startMock(stack.tokenPort)
     await waitForHttp(`${stack.tokenTarget}/api/status`)
-    await page.goto(stack.appUrl)
+    await page.goto(new URL('?shell=classic', stack.appUrl).href)
     await waitForReady(page)
 
     await test.step('streams a baseline chat reply before any disconnect', async () => {
@@ -69,7 +69,7 @@ test.describe('reconnect C: feedback when sending while connecting', () => {
   }) => {
     startMock(stack.tokenPort)
     await waitForHttp(`${stack.tokenTarget}/api/status`)
-    await page.goto(stack.appUrl)
+    await page.goto(new URL('?shell=classic', stack.appUrl).href)
     await waitForReady(page)
     await gotoHash(page, '#/')
 
@@ -124,7 +124,7 @@ test.describe('reconnect B: OAuth session survives proxy restart (ADR-0023)', ()
     startMock(stack.tokenPort)
     startMock(stack.oauthPort, { oauth: true })
     await waitForHttp(`${stack.oauthTarget}/api/status`)
-    await page.goto(stack.appUrl)
+    await page.goto(new URL('?shell=classic', stack.appUrl).href)
     await waitForReady(page)
     await saveOauthConnection(page, stack.oauthTarget)
 

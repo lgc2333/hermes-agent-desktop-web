@@ -208,6 +208,13 @@ export function unknownConnectionIdError(id: string): Error {
   return new Error(`No connection with id "${String(id ?? '')}".`)
 }
 
+/** An explicitly routed file request must never fall back to another gateway. */
+export function requireFileConnection(id?: null | string): WebConnectionRecord {
+  const selected = id?.trim()
+  if (selected && !hasConnection(selected)) throw unknownConnectionIdError(selected)
+  return getConnectionById(selected)
+}
+
 /**
  * 切换 primary。**只改 primary**（上游 `setPrimaryConnection`
  * connection-registry.ts:1560-1566 同款）：`lastUsed` 由渲染层在成功切换后

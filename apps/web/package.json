@@ -3,8 +3,8 @@
   "type": "module",
   "version": "0.4.38",
   "upstream": {
-    "ref": "v0.23.6",
-    "commit": "a6d60eda2aa6d0bf59189a79647ca8e35600a141"
+    "ref": "v1.0.0",
+    "commit": "2e0157dd930767521e3f9ed1a7f61a7b59a0576d"
   },
   "private": true,
   "engines": {

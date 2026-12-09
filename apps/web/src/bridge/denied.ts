@@ -27,7 +27,6 @@ import type {
   DesktopUpdateStatus,
   HermesActiveWork,
   HermesPreviewTarget,
-  HermesPreviewWatch,
   HermesTitleBarTheme,
 } from '@/global'
 import type { WakeIndicatorState } from '@/lib/wake-indicator'
@@ -225,16 +224,6 @@ export class DeniedAdapter {
 
   async normalizePreviewTarget(_target: string): Promise<HermesPreviewTarget | null> {
     return null
-  }
-
-  async watchPreviewFile(_url: string): Promise<HermesPreviewWatch> {
-    // A watch handle that never fires beats a crash: the preview rail is
-    // gated, so this only keeps callers from throwing on absent watchers.
-    return { id: 'denied', path: '' }
-  }
-
-  async stopPreviewFileWatch(_id: string): Promise<boolean> {
-    return true
   }
 
   async revealLogs(): Promise<{ error?: string; ok: boolean; path: string }> {

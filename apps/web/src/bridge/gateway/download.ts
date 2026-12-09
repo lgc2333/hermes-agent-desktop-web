@@ -3,9 +3,11 @@
  * 浏览器下载管理器。不同于 Electron save dialog，Web 不能知道用户本机路径。
  */
 
-import { getConnectionById, readProfilePreference } from '../registry'
+import { UnsupportedProfileExportRouteError } from '@/lib/browser-profile'
+import { BrowserApiError } from '@/lib/browser-transport'
+import { readProfilePreference } from '../registry'
 
-import { apiError, gatewayBaseUrl, proxyFetch } from './rest'
+import { apiError, fetchGatewayResponse } from './rest'
 
 export interface SaveGatewayFilePayload {
   connectionId?: null | string
@@ -161,6 +163,29 @@ function textBlobType(filename: string): string {
 }
 
 export class GatewayFileDownloader {
+  async downloadProfileArchive(
+    name: string,
+    options?: { connectionId?: null | string; extraFiles?: Record<string, string> },
+  ): Promise<{ filename: string }> {
+    const path = `/api/profiles/${encodeURIComponent(name)}/export/download`
+    const res = await fetchGatewayResponse(path, options?.connectionId, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ extra_files: options?.extraFiles ?? {} }),
+    })
+    if (!res.ok) {
+      throw new BrowserApiError(res.status, await res.text(), res.statusText)
+    }
+    if (/^text\/html\b/i.test(res.headers.get('Content-Type') ?? '')) {
+      throw new UnsupportedProfileExportRouteError(path)
+    }
+    const filename =
+      filenameFromContentDisposition(res.headers.get('Content-Disposition')) ||
+      `${basename(name) || 'profile'}.tar.gz`
+    downloadBlob(await res.blob(), filename)
+    return { filename }
+  }
+
   /**
    * 桌面 saveTextFileAs = 保存对话框 + 主进程写盘（渲染层 `/save` 用）。浏览器的
    * 等价物只有下载：交给下载管理器，落盘位置由浏览器决定，故返回的 `path` 只是
@@ -195,7 +220,7 @@ export class GatewayFileDownloader {
     const downloadPath = explicit
       ? explicitDownloadPath(payload.downloadPath!, profile)
       : gatewayFsPath('download', filePath, profile)
-    const res = await this.fetchGateway(downloadPath, payload.connectionId)
+    const res = await fetchGatewayResponse(downloadPath, payload.connectionId)
 
     if (res.status === 404 && !explicit) {
       return this.saveViaDataUrl(
@@ -227,7 +252,7 @@ export class GatewayFileDownloader {
     connectionId?: null | string,
   ): Promise<SaveGatewayFileResult> {
     const path = gatewayFsPath('read-data-url', filePath, profile)
-    const res = await this.fetchGateway(path, connectionId)
+    const res = await fetchGatewayResponse(path, connectionId)
 
     if (!res.ok) {
       throw await responseError(res, path)
@@ -243,17 +268,5 @@ export class GatewayFileDownloader {
     downloadBlob(dataUrlToBlob(dataUrl), filename)
 
     return { path: filename, saved: true }
-  }
-
-  private fetchGateway(path: string, connectionId?: null | string): Promise<Response> {
-    const conn = getConnectionById(connectionId)
-    const oauth = conn.authMode === 'oauth'
-
-    return proxyFetch(`${gatewayBaseUrl()}${path}`, {
-      headers: {
-        ...(oauth ? {} : { 'X-Hermes-Session-Token': conn.token }),
-        'X-Hermes-Target': conn.url.replace(/\/+$/, ''),
-      },
-    })
   }
 }

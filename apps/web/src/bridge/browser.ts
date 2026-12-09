@@ -8,7 +8,7 @@
  *   - notify：Notification API（权限拒绝时静默降级）；
  *   - selectPaths：浏览器 File 拿不到 gateway 侧路径 → 打开本机文件选择框，
  *     选中文件经 saveImageFile 转为 web-blob:// 虚拟路径返回（File 仅存内存
- *     引用、随用随读零落盘；「＋」菜单文件/图片入口）；selectSavePath 返回空；
+ *     引用、随用随读零落盘；「＋」菜单文件/图片入口）；
  *   - zoom：浏览器级缩放（document.body.style.zoom）；
  *   - reportRendererError：console.error（错误边界兜底日志）；
  *   - openBrowserWindow/onBrowserPopoutClosed：同源新 tab + opener-side
@@ -673,10 +673,6 @@ export class BrowserAdapter {
     }
 
     return paths
-  }
-
-  async selectSavePath(): Promise<string | null> {
-    return null
   }
 
   getPathForFile(): string {

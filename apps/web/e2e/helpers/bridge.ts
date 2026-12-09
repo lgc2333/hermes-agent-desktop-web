@@ -57,22 +57,23 @@ export async function waitForBodyText(
   throw new Error(`waitForBodyText timeout: ${opts.label ?? text}`)
 }
 
-/**
- * Wait until the status bar has painted its gateway/backend health pill — the
- * readiness proxy for "booted and reconciled against the gateway".
- * Upstream 2026-10-08 moved the pill to src/lib/gateway-health-pill.ts and
- * relabelled it `Gateway` → `Backend`, so match either label rather than the
- * old hardcoded string.
- */
+/** Wait for the Classic status readout or the usable Portal chat composer. */
 export async function waitForGatewayStatus(page: Page, timeout = 60000): Promise<void> {
   await waitFor(
     page,
     () => {
+      if (document.documentElement.dataset.shell === 'portal') {
+        return Boolean(
+          document.querySelector(
+            '[data-slot="portal-composer-body"] [contenteditable="true"]',
+          ),
+        )
+      }
       const bar = document.querySelector('[data-slot="statusbar"]')
       const text = bar?.textContent ?? ''
       return /Backend|Gateway/.test(text) ? true : null
     },
-    { timeout, label: 'gateway status pill' },
+    { timeout, label: 'gateway status or Portal composer' },
   )
 }
 

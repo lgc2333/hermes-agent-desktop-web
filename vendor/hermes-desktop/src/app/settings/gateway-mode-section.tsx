@@ -71,6 +71,7 @@ function ModeCard({ active, description, disabled, hint, icon: Icon, mode, onSel
         'flex h-full min-h-0 w-full flex-col p-3 text-left disabled:cursor-not-allowed disabled:opacity-50',
         selectableCardClass({ active, prominent: true })
       )}
+      data-mode={mode}
       disabled={disabled}
       onClick={onSelect}
       type="button"

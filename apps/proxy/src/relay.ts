@@ -267,12 +267,16 @@ export function mediaStreamUpstreamRequest(
   filePath: string,
   profile: string | undefined,
   sourceHeaders: Headers,
+  sessionId?: string,
 ): Request {
   const targetBase = target.replace(/\/+$/, '')
   const usp = new URLSearchParams()
   usp.set('path', filePath)
   if (profile) {
     usp.set('profile', profile)
+  }
+  if (sessionId) {
+    usp.set('session_id', sessionId)
   }
   const headers = new Headers()
   for (const name of MEDIA_STREAM_REQUEST_HEADERS) {

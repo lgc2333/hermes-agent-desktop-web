@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GatewayAdapter, WEB_VERSION, toHermesConnection, webApi } from './index'
 import { proxyBaseUrl } from './rest'
-import { loadRegistry, upsertConnection, writeProfilePreference } from '../registry'
+import {
+  getPrimaryConnection,
+  loadRegistry,
+  upsertConnection,
+  writeProfilePreference,
+} from '../registry'
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -203,6 +208,68 @@ describe('gatewayAdapter', () => {
     expect(downloaded?.type).toBe('text/markdown')
     await expect(downloaded?.text()).resolves.toBe('# hi')
     expect(click).toHaveBeenCalledTimes(1)
+  })
+
+  it('downloads a profile archive through its gateway and includes the UI overlay', async () => {
+    const primary = getPrimaryConnection()
+    upsertConnection({
+      ...primary,
+      id: 'archive-remote',
+      url: 'https://archive.example',
+      token: 'archive-token',
+    })
+    const fetchMock = vi.fn().mockResolvedValue(
+      textResponse(200, 'archive', {
+        'Content-Disposition': 'attachment; filename="work.tar.gz"',
+        'Content-Type': 'application/gzip',
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const { click } = stubBrowserDownload('blob:profile')
+
+    await expect(
+      new GatewayAdapter().downloadProfileArchive('work', {
+        connectionId: 'archive-remote',
+        extraFiles: { 'desktop.json': '{}' },
+      }),
+    ).resolves.toEqual({ filename: 'work.tar.gz' })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${window.location.origin}/api/profiles/work/export/download`,
+      expect.objectContaining({
+        body: JSON.stringify({ extra_files: { 'desktop.json': '{}' } }),
+        credentials: 'include',
+        headers: expect.objectContaining({
+          'X-Hermes-Target': 'https://archive.example',
+        }),
+        method: 'POST',
+      }),
+    )
+    expect(click).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not download an HTML fallback or hide a profile-specific 404', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        textResponse(200, '<html>', { 'Content-Type': 'text/html' }),
+      )
+      .mockResolvedValueOnce(
+        textResponse(404, '{"detail":"Unknown profile work"}', {
+          'Content-Type': 'application/json',
+        }),
+      )
+    vi.stubGlobal('fetch', fetchMock)
+    const { click } = stubBrowserDownload('blob:profile')
+    const adapter = new GatewayAdapter()
+
+    await expect(adapter.downloadProfileArchive('work')).rejects.toMatchObject({
+      name: 'UnsupportedProfileExportRouteError',
+    })
+    await expect(adapter.downloadProfileArchive('work')).rejects.toMatchObject({
+      status: 404,
+      body: '{"detail":"Unknown profile work"}',
+    })
+    expect(click).not.toHaveBeenCalled()
   })
 
   it('saveGatewayFile downloads through /api/fs/download and triggers a browser download', async () => {
@@ -1509,7 +1576,7 @@ describe('web version identity (build-injected WEB_VERSION)', () => {
   })
 })
 
-describe('gatewayAdapter.streamMediaUrl (ADR-0022)', () => {
+describe('gatewayAdapter.getGatewayFileStreamUrl (ADR-0022)', () => {
   beforeEach(() => {
     window.localStorage.clear()
     loadRegistry()
@@ -1517,7 +1584,7 @@ describe('gatewayAdapter.streamMediaUrl (ADR-0022)', () => {
 
   it('builds a same-origin proxy media-stream URL with target/path/token', async () => {
     const adapter = new GatewayAdapter()
-    const url = await adapter.streamMediaUrl('/tmp/a.ogg')
+    const url = await adapter.getGatewayFileStreamUrl({ path: '/tmp/a.ogg' })
     const parsed = new URL(String(url))
     expect(parsed.origin).toBe(window.location.origin)
     expect(parsed.pathname).toBe('/api/proxy/media-stream')
@@ -1530,7 +1597,7 @@ describe('gatewayAdapter.streamMediaUrl (ADR-0022)', () => {
   it('strips file: prefix and adds profile when set', async () => {
     window.localStorage.setItem('hermes-web.profile.v1', 'voice reviewer')
     const adapter = new GatewayAdapter()
-    const url = await adapter.streamMediaUrl('file:///tmp/voice.ogg')
+    const url = await adapter.getGatewayFileStreamUrl({ path: 'file:///tmp/voice.ogg' })
     const parsed = new URL(String(url))
     expect(parsed.searchParams.get('path')).toBe('/tmp/voice.ogg')
     expect(parsed.searchParams.get('profile')).toBe('voice reviewer')
@@ -1548,13 +1615,38 @@ describe('gatewayAdapter.streamMediaUrl (ADR-0022)', () => {
     })
     setPrimaryConnection('c2')
     const adapter = new GatewayAdapter()
-    const url = await adapter.streamMediaUrl('/tmp/a.ogg')
+    const url = await adapter.getGatewayFileStreamUrl({ path: '/tmp/a.ogg' })
     const parsed = new URL(String(url))
     expect(parsed.searchParams.has('token')).toBe(false)
     expect(parsed.searchParams.get('target')).toBe('https://gw.example.com')
   })
 
-  it('returns null when the primary connection has no url', async () => {
+  it('routes scoped media to the named gateway and keeps the session owner', async () => {
+    const primary = getPrimaryConnection()
+    upsertConnection({ ...primary, id: 'media-remote', url: 'https://media.example' })
+    const params = new URL(
+      await new GatewayAdapter().getGatewayFileStreamUrl({
+        path: '/workspace/chat.ogg',
+        connectionId: 'media-remote',
+        profile: 'work',
+        sessionId: 'chat-1',
+      }),
+    ).searchParams
+    expect(params.get('target')).toBe('https://media.example')
+    expect(params.get('profile')).toBe('work')
+    expect(params.get('session_id')).toBe('chat-1')
+  })
+
+  it('rejects a stale connection instead of serving media from the primary', async () => {
+    await expect(
+      new GatewayAdapter().getGatewayFileStreamUrl({
+        path: '/workspace/chat.ogg',
+        connectionId: 'removed',
+      }),
+    ).rejects.toThrow('No connection with id "removed".')
+  })
+
+  it('rejects when the primary connection has no url', async () => {
     const { upsertConnection, setPrimaryConnection } = await import('../registry')
     upsertConnection({
       id: 'c3',
@@ -1566,7 +1658,9 @@ describe('gatewayAdapter.streamMediaUrl (ADR-0022)', () => {
     })
     setPrimaryConnection('c3')
     const adapter = new GatewayAdapter()
-    expect(await adapter.streamMediaUrl('/tmp/a.ogg')).toBeNull()
+    await expect(
+      adapter.getGatewayFileStreamUrl({ path: '/tmp/a.ogg' }),
+    ).rejects.toThrow('No gateway URL')
   })
 })
 

@@ -1,6 +1,6 @@
 import { fileUrlToNativePath, LOCAL_CONNECTION_ID } from '@hermes/shared'
 
-import { capabilityScoped, hermesApi, type OwnerScope } from '@/api/client'
+import { capabilityScoped, hermesApi, type OwnerScope, sessionFileOwnerScope } from '@/api/client'
 import type { HermesConnection } from '@/global'
 import { translateNow } from '@/i18n'
 import { desktopFsCacheKey, type DesktopFsSessionScope, isReadFileErrorResult, readDesktopFileDataUrl } from '@/lib/desktop-fs'
@@ -370,12 +370,21 @@ export async function resolveMediaPlaybackSrc(path: string, owner?: OwnerScope, 
   }
 
   if (window.hermesDesktop && ['audio', 'video'].includes(mediaKind(path))) {
-    // ADR-0022：桥优先级——环境自报"怎么流"。Web 桥面返回同源代理流 URL；
-    // 缺省/返回 null 时回退到桌面 hermes-media:// 协议（Electron 主进程处理）。
-    const viaBridge = await window.hermesDesktop.streamMediaUrl?.(path).catch(() => null)
+    if (window.hermesDesktop.getGatewayFileStreamUrl) {
+      const conn = $connection.get()
+      // A Docker agent's /workspace is its session's own sandbox. The session id goes only with
+      // the profile that owns it; with no known owner the clip names no session.
+      const session = sessionId ? sessionFileOwnerScope(sessionId) : null
+      const via = session ?? owner
 
-    if (viaBridge) {
-      return viaBridge
+      // A tile keeps its owner's profile for every ticket, renewals included, as its image reads do.
+      return window.hermesDesktop.getGatewayFileStreamUrl({
+        connectionId: via?.connectionId || conn?.connectionId,
+        // The gateway OS owns file-URI conversion, including drive letters and UNC hosts.
+        path,
+        profile: via?.profile || conn?.profile,
+        ...(session ? { sessionId } : {})
+      })
     }
 
     return isRemoteGateway() ? mediaGatewayStreamUrl(path) : mediaStreamUrl(path)

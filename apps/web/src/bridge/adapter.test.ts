@@ -4,7 +4,7 @@ import { hostHas } from '@/lib/host-capabilities'
 
 import { buildWebBridge, installWebBridge } from './adapter'
 import { MemoryBlobStore } from './blob-store'
-import { loadRegistry } from './registry'
+import { getPrimaryConnection, loadRegistry, upsertConnection } from './registry'
 
 type Bridge = Window['hermesDesktop']
 
@@ -43,11 +43,63 @@ describe('buildWebBridge / installWebBridge', () => {
     expect(hostHas('gatewayManagement')).toBe(true)
     expect(hostHas('servingOriginConnection')).toBe(false)
     expect(hostHas('browserNotifications')).toBe(true)
+    expect(hostHas('serverBackedPreviewWatch')).toBe(true)
     await expect(desktopClientIdentity()).resolves.toEqual({
       kind: 'webapp',
       name: 'hermes-webapp',
       version: appVersion,
     })
+  })
+
+  it('watches a preview on its owning gateway, profile and session', async () => {
+    const primary = getPrimaryConnection()
+    upsertConnection({
+      ...primary,
+      id: 'preview-remote',
+      url: 'https://preview.example',
+    })
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ path: '/work/draft.md', stamp: '1' }))
+      .mockResolvedValueOnce(Response.json({ path: '/work/draft.md', stamp: '2' }))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    vi.useFakeTimers()
+    const bridge = buildWebBridge()
+    const changed = vi.fn()
+    const unsubscribe = bridge.onPreviewFileChanged!(changed)
+
+    try {
+      const watch = await bridge.watchPreviewFile!('file:///work/draft.md', {
+        connectionId: 'preview-remote',
+        profile: 'work',
+        sessionId: 'session-1',
+      })
+      expect(watch).toHaveProperty('id')
+      if (!('id' in watch)) throw new Error('watch was not registered')
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(changed).toHaveBeenCalledWith({
+        id: watch.id,
+        path: '/work/draft.md',
+        url: 'file:///work/draft.md',
+      })
+      expect(fetchMock).toHaveBeenCalledWith(
+        `${window.location.origin}/api/fs/stat?path=%2Fwork%2Fdraft.md&session_id=session-1&profile=work`,
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            'X-Hermes-Target': 'https://preview.example',
+          }),
+        }),
+      )
+      await expect(bridge.stopPreviewFileWatch!(watch.id)).resolves.toBe(true)
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      unsubscribe()
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+      vi.restoreAllMocks()
+    }
   })
 
   it('checks granted notification support without requesting permission', async () => {

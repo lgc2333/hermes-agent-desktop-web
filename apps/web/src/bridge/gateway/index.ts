@@ -28,6 +28,7 @@ import type {
   DesktopConnectionsRegistry,
   DesktopOauthLoginResult,
   DesktopOauthLogoutResult,
+  DesktopPasswordLoginResult,
   DesktopRegistryConnection,
   DesktopRegistryConnectionInput,
   DesktopSshHostsResult,
@@ -48,6 +49,7 @@ import {
   loadRegistry,
   readProfilePreference,
   removeConnection,
+  requireFileConnection,
   setLastUsedConnection,
   setLaunchMode,
   setPrimaryConnection,
@@ -274,24 +276,32 @@ export class GatewayAdapter {
    * ADR-0022：返回同源可播媒体 URL（audio/video 附件走 /api/proxy/media-stream，
    * Range/seek）。浏览器媒体元素发不了 X-Hermes-Target 头，目标经 query 指定；
    * OAuth/密码会话靠同源 httpOnly cookie 认证，token 模式把 token 放 query。
-   * 非流式类型/无连接时返回 null（vendor media.ts 回退 data-url / hermes-media）。
    */
-  async streamMediaUrl(path: string): Promise<null | string> {
-    const conn = getPrimaryConnection()
+  async getGatewayFileStreamUrl({
+    connectionId,
+    path,
+    profile,
+    sessionId,
+  }: Parameters<
+    NonNullable<Window['hermesDesktop']['getGatewayFileStreamUrl']>
+  >[0]): Promise<string> {
+    const conn = requireFileConnection(connectionId)
 
     if (!conn?.url) {
-      return null
+      throw new Error('No gateway URL')
     }
 
     const params = new URLSearchParams({
       target: conn.url.replace(/\/+$/, ''),
-      path: mediaFilePath(path), // 原始路径，URLSearchParams 自行编码一次
+      // Session-aware gateways resolve their own file URIs and sandbox paths.
+      path: sessionId ? path : mediaFilePath(path),
     })
-    const profile = readProfilePreference() ?? ''
 
-    if (profile) {
-      params.set('profile', profile)
+    const scopedProfile = profile === undefined ? readProfilePreference() : profile
+    if (scopedProfile) {
+      params.set('profile', scopedProfile)
     }
+    if (sessionId) params.set('session_id', sessionId)
 
     if (conn.authMode !== 'oauth') {
       params.set('token', conn.token ?? '')
@@ -336,10 +346,6 @@ export class GatewayAdapter {
   }
 
   onWindowStateChanged(_callback: (payload: HermesWindowState) => void): () => void {
-    return () => undefined
-  }
-
-  onPreviewFileChanged(_callback: (payload: never) => void): () => void {
     return () => undefined
   }
 
@@ -595,7 +601,7 @@ export class GatewayAdapter {
     provider: string,
     username: string,
     password: string,
-  ): Promise<DesktopOauthLoginResult> {
+  ): Promise<DesktopPasswordLoginResult> {
     const baseUrl = remoteUrl.replace(/\/+$/, '')
 
     try {
@@ -865,6 +871,12 @@ export class GatewayAdapter {
   /** 上游可选面 saveTextFileAs（`/save` 命令）：浏览器等价 = Blob 下载。 */
   saveTextFileAs(request: SaveTextFileAsRequest) {
     return this.downloader.saveTextFileAs(request)
+  }
+
+  downloadProfileArchive(
+    ...args: Parameters<GatewayFileDownloader['downloadProfileArchive']>
+  ) {
+    return this.downloader.downloadProfileArchive(...args)
   }
 
   gitRoot(path: string) {

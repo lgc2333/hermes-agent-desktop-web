@@ -7,7 +7,7 @@
 
 import type { HermesApiRequest, HermesConnection } from '@/global'
 
-import { getConnectionById } from '../registry'
+import { getConnectionById, requireFileConnection } from '../registry'
 import type { WebConnectionRecord } from '../registry'
 
 /**
@@ -37,6 +37,23 @@ export function proxyFetch(input: string, init: RequestInit = {}): Promise<Respo
 /** 网关 base URL：恒为代理（目标 gateway 经 X-Hermes-Target 头指定，ADR-0016）。 */
 export function gatewayBaseUrl(): string {
   return proxyBaseUrl()
+}
+
+/** Request a gateway response without assuming a JSON payload or error shape. */
+export function fetchGatewayResponse(
+  path: string,
+  connectionId?: null | string,
+  init: Omit<RequestInit, 'headers'> & { headers?: Record<string, string> } = {},
+): Promise<Response> {
+  const conn = requireFileConnection(connectionId)
+  return proxyFetch(`${gatewayBaseUrl()}${path}`, {
+    ...init,
+    headers: {
+      ...init.headers,
+      ...(conn.authMode === 'oauth' ? {} : { 'X-Hermes-Session-Token': conn.token }),
+      'X-Hermes-Target': normalizeTargetUrl(conn.url),
+    },
+  })
 }
 
 /**

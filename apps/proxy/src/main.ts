@@ -468,6 +468,7 @@ async function handleMediaStream(
     return jsonResponse(400, { detail: 'path required' }, request)
   }
   const profile = url.searchParams.get('profile')?.trim() || undefined
+  const sessionId = url.searchParams.get('session_id')?.trim() || undefined
   const token = url.searchParams.get('token') || null
 
   const oauthCookie = readOauthCookie(request, target)
@@ -490,6 +491,7 @@ async function handleMediaStream(
     filePath,
     profile,
     request.headers,
+    sessionId,
   )
   // token 模式（无 OAuth/密码会话）：把 query 里的 token 转成上游凭证头。
   if (!bearer && !cookie && token) {
