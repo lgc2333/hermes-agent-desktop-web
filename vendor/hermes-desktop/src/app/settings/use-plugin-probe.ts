@@ -48,7 +48,13 @@ export function usePluginProbe(unavailableMessage: string, gatewayProbe?: Gatewa
             }
 
             // The host's disclosure, and the commit it read, over the native component detection.
-            return { ...native, ...(host.sha ? { sha: host.sha } : {}), capabilities: host.capabilities }
+            return {
+              ...native,
+              ...(host.sha ? { sha: host.sha } : {}),
+              // The Web bridge's component probe is a fallback, not a read of the catalog pin.
+              ...(import.meta.env.VITE_WEB_BUILD === '1' && host.sha && host.catalogPin ? { catalogPin: true } : {}),
+              capabilities: host.capabilities
+            }
           })
         : viaGateway
           ? viaGateway(repo, ...(ref ? [ref] : []))

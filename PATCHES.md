@@ -8,11 +8,11 @@
 ## 1. Subtree 基准（Baseline）
 
 - 上游仓库：https://github.com/NousResearch/hermes-agent.git
-- 基准提交：`2e0157dd930767521e3f9ed1a7f61a7b59a0576d`（上游 tag **v1.0.0**）
+- 基准提交：`750c82d8c6ea29fe0d431cd71d4baef86692eb64`（上游 tag **v1.0.2**）
 - vendor/hermes-desktop：上游 `apps/desktop`（含 src/ 渲染层、scripts/、vite.config.ts 等）
 - vendor/hermes-shared：上游 `apps/shared`（`@hermes/shared` 源码）
 - 引入方式：`git subtree add --squash`（对过滤提交执行，见 §2）
-- 当前子树 split：hermes-desktop: `302d850f85e4836cb54ce7f5ea9c856b6b71a741`；hermes-shared: `4fb0a45c6c80276fbc7ef23e1ca77b04bb48d68a`
+- 当前子树 split：hermes-desktop: `a0ac91bac0addd33781573bc776f9910694a6fbf`；hermes-shared: `8e58bbb21e76e98079b7b11867b68e70fc8e7ffe`
 
 ### 2. 引入方式说明（重要）
 
@@ -121,6 +121,9 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
 
 - vendor/hermes-desktop/src/app/settings/gateway-mode-section.tsx
   - Classic 的模式卡片与 Portal 共用 `data-mode`，供 Web CSS 隐藏非远程选项。
+
+- vendor/hermes-desktop/src/app/settings/use-plugin-probe.ts
+  - Web 合并网关的插件探测结果时，随 SHA 保留 `catalogPin`，安装以网关实际检查过的目录提交为准；不要覆盖 Web 自己的组件支持范围。
 
 - vendor/hermes-desktop/src/lib/client-identity.ts、src/lib/host-capabilities.ts、src/store/native-notifications.ts
   - `VITE_WEB_BUILD` 启用 Web 客户端标识、浏览器通知和 `serverBackedPreviewWatch`；预览在所属网关上轮询 `/api/fs/stat`。
@@ -231,10 +234,8 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
     claimStartupLatency / onExternalOpenFailed / freeTierChallenge / logLine /
     agentPluginsRoot / probeLocalBackend / setPreviewGuestHidden / localSkin /
     desktopMetrics / update.takePendingRun…）；`introReveal?` 与 `skipIntro?` 上游已删。
-  - 上游 v0.21.7（2026-10-11）删掉 `updates.getBranch` / `setBranch`（源安装的更新频道改由
-    可选 `setChannel('main' | 'stable')` + `DesktopUpdateStatus.channelSelectable` 承担），
-    桥层已同步删两面、`setChannel` 按可选面不实现（Web `check()` 恒 `supported:false`
-    → `sourceUpdateTrack` 为 null，频道行不渲染）。上游再动更新面时照此对齐。
+  - 不实现 `updates.setChannel`：只管理桌面源码安装的更新频道，Web 应用由部署方更新。
+    远程网关的更新频道走独立的后端路径，不依赖此桥面。
   - Electron 的 DOM augmentation 会随 vendor global.d.ts 进入 web typecheck，
     `document.createElement` 因此多出 `createElement('webview')` 重载，
     `vi.spyOn(document, 'createElement')` 会解析到该单参签名
