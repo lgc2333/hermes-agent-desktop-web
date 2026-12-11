@@ -14,8 +14,10 @@ for (const shell of ['default', 'classic']) {
     await setRegistry(page, tokenRegistry('http://127.0.0.1:9'))
     await page.reload()
 
+    // The five boot retries can spend up to 44 s in backoff alone. Leave time
+    // for the failed dials and cold renderer load before checking recovery.
     await expect(page.locator('[data-boot-action="retry"]')).toBeVisible({
-      timeout: 45_000,
+      timeout: 90_000,
     })
     await expect(page.locator('[data-boot-action="local"]')).toBeHidden()
     await expect(page.locator('[data-boot-action="repair"]')).toBeHidden()
