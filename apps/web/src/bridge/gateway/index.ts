@@ -846,8 +846,8 @@ export class GatewayAdapter {
     return this.fsGit.readDir(path)
   }
 
-  readFileText(filePath: string) {
-    return this.fsGit.readFileText(filePath)
+  readFileText(filePath: string, options?: { full?: boolean }) {
+    return this.fsGit.readFileText(filePath, options)
   }
 
   writeTextFile(filePath: string, content: string) {

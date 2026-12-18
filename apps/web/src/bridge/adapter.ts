@@ -173,7 +173,7 @@ export function buildWebBridge(
 
     // ── fs / git REST 面（类 2，ADR-0010：remote 模式有后端端点）────────────
     readDir: (path) => gateway.readDir(path),
-    readFileText: (path) => gateway.readFileText(path),
+    readFileText: (path, options) => gateway.readFileText(path, options),
     writeTextFile: (path, content) => gateway.writeTextFile(path, content),
     // 虚拟 blob 路径（web-blob://，ADR-0020）优先浏览器存储（File 引用 /
     // OPFS）；其余走 gateway REST。

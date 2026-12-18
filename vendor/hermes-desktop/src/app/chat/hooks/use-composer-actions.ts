@@ -906,22 +906,26 @@ export function useComposerActions({
 
   // ADR-0020: keep browser File references until the owning session uploads them.
   const attachFileBlob = useCallback(
-    async (file: File, clip: MediaAttachmentKind | null, isCurrent: () => boolean): Promise<boolean> => {
+    async (file: File, clip: MediaAttachmentKind | null, isCurrent: () => boolean): Promise<DropFailure | null> => {
+      const name = file.name || 'file'
       try {
-        const savedPath = await window.hermesDesktop?.saveImageFile?.(file, file.name || 'file')
+        const label = clip ? bufferedClip(file).filename : name
+        const savedPath = await window.hermesDesktop?.saveImageFile?.(file, label)
 
         if (!savedPath) {
-          return false
+          return { name }
         }
 
         if (!isCurrent()) {
           await window.hermesDesktop?.releaseBlobFile?.(savedPath).catch(() => undefined)
-          return false
+          return { name }
         }
 
-        return clip ? attachMediaPath(savedPath, clip, file.name || pathLabel(savedPath)) : attachContextFilePath(savedPath)
-      } catch {
-        return false
+        const attached = clip ? attachMediaPath(savedPath, clip, label) : attachContextFilePath(savedPath)
+        return attached ? null : { name }
+      } catch (error) {
+        const reason = readableError(error, '').message
+        return reason ? { name, reason } : { name }
       }
     },
     [attachContextFilePath, attachMediaPath]
@@ -1031,7 +1035,7 @@ export function useComposerActions({
       // The resolved native path wins; with none, the File bytes are staged.
       const clip = droppedMediaKind(file, filePath, isDirectory)
       if (!filePath && !isDirectory && window.hermesDesktop?.saveImageFile && !window.hermesDesktop.stageFileForAttach) {
-        return (await attachFileBlob(file, clip, isCurrent)) ? null : { name: file.name || 'file' }
+        return attachFileBlob(file, clip, isCurrent)
       }
 
       const staged = await stageDropForChip({ ...candidate, path: filePath }, clip)
@@ -1071,7 +1075,6 @@ export function useComposerActions({
         } else {
           attached = true
         }
-
       }
 
       if (failures.length) {

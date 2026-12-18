@@ -176,7 +176,7 @@ export class DeniedAdapter {
     onGameOverlay: noopUnsub,
   }
 
-  quickEntry = {
+  quickEntry: NonNullable<Window['hermesDesktop']['quickEntry']> = {
     async getSettings(): Promise<QuickEntryStatus> {
       return { enabled: false, error: null, registered: false, shortcut: '' }
     },
@@ -204,6 +204,15 @@ export class DeniedAdapter {
     },
     dismiss(): void {
       // no-op
+    },
+    async listWindows() {
+      return { ok: false, reason: 'unavailable' }
+    },
+    async captureWindow() {
+      return { ok: false, reason: 'unavailable' }
+    },
+    async releaseWindow() {
+      // No captures in the browser.
     },
     pushState(_payload: QuickEntryStatePush): void {
       // no-op

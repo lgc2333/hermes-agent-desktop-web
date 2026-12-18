@@ -87,6 +87,52 @@ describe('webApi (REST forwarding)', () => {
     expect(init.headers['X-Hermes-Target']).toBe('https://hermes.example')
   })
 
+  it('sends a pinned transfer only to its unchanged registry target', async () => {
+    const record = {
+      id: 'transfer',
+      label: 'Transfer',
+      kind: 'remote',
+      url: 'https://hermes.example',
+      authMode: 'token',
+      token: 'transfer-token',
+    } as const
+    upsertConnection(record)
+    fetchMock.mockResolvedValue(jsonResponse(200, {}))
+    const request = {
+      connectionId: record.id,
+      expectedTransferUrl: `${record.url}/`,
+      path: '/api/ops/import',
+      method: 'POST',
+    } as const
+    await webApi(request)
+    expect(fetchMock.mock.calls[0][1].headers['X-Hermes-Target']).toBe(record.url)
+
+    upsertConnection({ ...record, url: 'https://changed.example' })
+    await expect(webApi(request)).rejects.toMatchObject({
+      hermesIpc: 'transfer-target-changed',
+    })
+    await expect(webApi({ ...request, connectionId: undefined })).rejects.toMatchObject(
+      {
+        hermesIpc: 'transfer-target-changed',
+      },
+    )
+    await expect(webApi({ ...request, connectionId: 'removed' })).rejects.toMatchObject(
+      {
+        hermesIpc: 'transfer-target-changed',
+      },
+    )
+    await expect(
+      webApi({
+        ...request,
+        expectedTransferUrl: undefined,
+        expectedTransferSource: 'ssh-source',
+      }),
+    ).rejects.toMatchObject({
+      hermesIpc: 'transfer-target-changed',
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('normalizes 404 into the desktop endpoint-missing error shape', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(404, { detail: 'No such API endpoint: /api/nope' }),
@@ -1240,6 +1286,17 @@ describe('gatewayAdapter fs/git REST parity (remote-mode members, ADR-0010)', ()
       `${window.location.origin}/api/fs/read-text?path=%2Frepo%2Fa.txt`,
     )
     expect(result.text).toBe('hi')
+  })
+
+  it('readFileText preserves the opt-in full-text request', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(200, { path: '/repo/a.txt', text: 'full' }),
+    )
+    const adapter = new GatewayAdapter()
+    await adapter.readFileText('/repo/a.txt', { full: true })
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      `${window.location.origin}/api/fs/read-text?path=%2Frepo%2Fa.txt&full=1`,
+    )
   })
 
   it('writeTextFile POSTs /api/fs/write-text with path + content', async () => {

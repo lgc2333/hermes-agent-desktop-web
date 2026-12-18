@@ -8,11 +8,11 @@
 ## 1. Subtree 基准（Baseline）
 
 - 上游仓库：https://github.com/NousResearch/hermes-agent.git
-- 基准提交：`750c82d8c6ea29fe0d431cd71d4baef86692eb64`（上游 tag **v1.0.2**）
+- 基准提交：`364f6582025d4c9c85690e1030924699f175b02d`（上游 tag **v1.0.7**）
 - vendor/hermes-desktop：上游 `apps/desktop`（含 src/ 渲染层、scripts/、vite.config.ts 等）
 - vendor/hermes-shared：上游 `apps/shared`（`@hermes/shared` 源码）
 - 引入方式：`git subtree add --squash`（对过滤提交执行，见 §2）
-- 当前子树 split：hermes-desktop: `a0ac91bac0addd33781573bc776f9910694a6fbf`；hermes-shared: `8e58bbb21e76e98079b7b11867b68e70fc8e7ffe`
+- 当前子树 split：hermes-desktop: `234087e5d746ca1fbec5810857a418307267e3f6`；hermes-shared: `eb2eb1ac0eb344762bd523b7c6e27e5a2ae6c7e4`
 
 ### 2. 引入方式说明（重要）
 
@@ -106,9 +106,9 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
   - 同步注意：上游若增改 hermesDesktop 附件相关表面，按"saveImageFile 优先、saveImageBuffer 回退"语义合并（见 use-composer-actions.ts 条目）
 
 - vendor/hermes-desktop/src/app/chat/hooks/use-composer-actions.ts
-  - 改动：三处（ADR-0020）——① attachImageBlob 去掉无条件 arrayBuffer()，改为优先调 `window.hermesDesktop.saveImageFile(blob, name)`（Web：File 保留引用 / Blob 落 OPFS），桌面端无该表面时回落旧 `saveImageBuffer` bytes 路径；② 新增 `attachFileBlob(file)`：`saveImageFile(file) → attachContextFilePath(虚拟路径)`，attachDroppedItems 非图片分支在 `!filePath`（浏览器 File 无路径）时调用；③ removeAttachment 对 `web-blob://` 前缀路径附件调 `releaseBlobFile` 显式释放本地字节
+  - 改动（ADR-0020）：`attachImageBlob` 优先用 `saveImageFile`，桌面回落 `saveImageBuffer`。`attachNativeDrop` 以 `attachFileBlob` 保留 Web 文件引用；移除 `web-blob://` 附件时调用 `releaseBlobFile`。
   - 原因：Web 端非图片文件拖拽恢复可用（ADR-0020），图片迁移到 File 引用 / OPFS；chip 移除释放字节，残留由页面刷新兜底
-  - 同步注意：桌面构建 `saveImageFile` 为 undefined → 走原 saveImageBuffer 路径，行为不变；上游若重构 attach 链路（如新增桥面方法），按"Web 专有扩展可选 + 窄回退"语义合并；`attachFileBlob` 仅浏览器 File 无路径分支生效，不触及桌面路径附加。上游的失败收集在 `stageDropForChip` 之后是 `failures.push(staged.failure)`（无 `lastFailure` 变量），Web 分支插在该行**之前**，别把整段替换成 `lastFailure = …`
+  - 同步注意：`attachNativeDrop` 的 Web 分支只处理无路径的浏览器文件，不接管目录或已提供 `stageFileForAttach` 的宿主。音视频保留 clip 类型，由会话所属网关在发送时上传；不要走桌面 `saveImageBuffer` 分支。保留 `isCurrent` 检查，避免切换草稿后迟到的文件串入新会话。
 
 - vendor/hermes-desktop/src/store/external-links.ts
   - 改动：`$alwaysExternalLinks` 默认值改为 `import.meta.env.VITE_WEB_BUILD === '1'`（Web 构建默认开启；`storage` 事件的回落值同款）

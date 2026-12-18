@@ -32,9 +32,12 @@ export class RemoteFsGit {
     })
   }
 
-  async readFileText(filePath: string): Promise<HermesReadFileTextResult> {
+  async readFileText(
+    filePath: string,
+    options?: { full?: boolean },
+  ): Promise<HermesReadFileTextResult> {
     return this.api<HermesReadFileTextResult>({
-      path: `/api/fs/read-text?path=${encodeURIComponent(filePath)}`,
+      path: `/api/fs/read-text?path=${encodeURIComponent(filePath)}${options?.full ? '&full=1' : ''}`,
     })
   }
 

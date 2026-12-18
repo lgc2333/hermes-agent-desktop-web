@@ -433,6 +433,23 @@ const RPC_HANDLERS = {
       sessionStored: session ? session.storedId : null,
     }
   },
+  'media.attach_bytes': (params) => {
+    if (!getSessionByRuntime(params?.session_id)) {
+      return { attached: false, message: 'Session not found' }
+    }
+    const name = String(params?.filename ?? '').replace(/[^\w.-]+/g, '_')
+    const bytes = Buffer.from(String(params?.content_base64 ?? ''), 'base64')
+    if (!name.endsWith('.wav') || !bytes.length) {
+      return { attached: false, message: 'Expected a non-empty WAV attachment' }
+    }
+    fs.mkdirSync(MOCK_ATTACHMENTS_DIR, { recursive: true })
+    const refPath = path.join(
+      MOCK_ATTACHMENTS_DIR,
+      `${Date.now().toString(36)}-${name}`,
+    )
+    fs.writeFileSync(refPath, bytes)
+    return { attached: true, path: refPath, mime: 'audio/wav' }
+  },
   'approval.received': () => ({ ok: true }),
   'approval.pending': () => ({ ok: true }),
   'clarify.respond': () => ({ ok: true }),

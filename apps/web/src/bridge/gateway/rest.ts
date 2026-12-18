@@ -7,7 +7,7 @@
 
 import type { HermesApiRequest, HermesConnection } from '@/global'
 
-import { getConnectionById, requireFileConnection } from '../registry'
+import { getConnectionById, loadRegistry, requireFileConnection } from '../registry'
 import type { WebConnectionRecord } from '../registry'
 
 /**
@@ -132,7 +132,7 @@ export function apiError(status: number, path: string, body: string): Error {
  *   - upload：单文件 multipart（FastAPI UploadFile 端点）。
  */
 export async function webApi<T>(request: HermesApiRequest): Promise<T> {
-  const conn = getConnectionById(request.connectionId)
+  const conn = transferConnection(request)
   const base = gatewayBaseUrl()
   const path = request.path.startsWith('/') ? request.path : `/${request.path}`
   const method = (request.method ?? 'GET').toUpperCase()
@@ -204,6 +204,40 @@ export async function webApi<T>(request: HermesApiRequest): Promise<T> {
       window.clearTimeout(timer)
     }
   }
+}
+
+// Mirror the desktop transfer URL comparison, without falling back to the primary
+// connection if the saved row was deleted or edited during the transfer.
+function transferConnection(request: HermesApiRequest): WebConnectionRecord {
+  const expected = request.expectedTransferUrl
+  if (expected === undefined && request.expectedTransferSource === undefined) {
+    return getConnectionById(request.connectionId)
+  }
+
+  const conn = loadRegistry().connections.find((row) => row.id === request.connectionId)
+  const transferUrl = (value?: string) => {
+    try {
+      const url = new URL(value ?? '')
+      url.search = ''
+      url.hash = ''
+      url.pathname = normalizeTargetUrl(url.pathname)
+      return url.href
+    } catch {
+      return null
+    }
+  }
+  const reserved = transferUrl(expected)
+  if (
+    request.expectedTransferSource !== undefined ||
+    !conn ||
+    !reserved ||
+    transferUrl(conn.url) !== reserved
+  ) {
+    throw Object.assign(new Error('The transfer gateway changed.'), {
+      hermesIpc: 'transfer-target-changed',
+    })
+  }
+  return conn
 }
 
 /** 读代理 /api/proxy/meta（默认 gateway URL 预填 + 出站白名单下发）。 */

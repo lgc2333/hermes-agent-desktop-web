@@ -135,6 +135,14 @@ describe('buildWebBridge / installWebBridge', () => {
 
     expect(await bridge.petOverlay!.open({} as never)).toEqual({ ok: false })
     expect(await bridge.quickEntry!.getSettings()).toMatchObject({ enabled: false })
+    expect(await bridge.quickEntry!.listWindows()).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    })
+    expect(await bridge.quickEntry!.captureWindow('window')).toEqual({
+      ok: false,
+      reason: 'unavailable',
+    })
     expect(await bridge.updates.check()).toMatchObject({ supported: false })
     expect(await bridge.requestMicrophoneAccess()).toBe(false)
     // directories 对浏览器本地文件无意义 → 不开文件框、直接返回空。

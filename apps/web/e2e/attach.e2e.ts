@@ -19,6 +19,7 @@ import { dismissPortalWelcome, sendChat } from './helpers/chat'
 const ATTACH_DIR = path.join(repoRoot, 'temp', 'mock-attachments')
 const FILE_NAME = 'quarterly-report.txt'
 const FILE_CONTENT = 'M8 attachment payload: hello from attach.e2e 1234567890'
+const CLIP_BYTES = 'RIFF mock WAV payload'
 
 test.describe('attach: non-image file → chip → send → gateway lands it (ADR-0020)', () => {
   test('attach: non-image file → chip → send → gateway lands it (ADR-0020)', async ({
@@ -42,11 +43,12 @@ test.describe('attach: non-image file → chip → send → gateway lands it (AD
       const bytes = fs.readFileSync(filePath)
       const b64 = bytes.toString('base64')
       const res = await page.evaluate(
-        ({ name, type, b64 }) => {
+        ({ name, type, b64, clipBytes }) => {
           const raw = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
           const file = new File([raw], name, { type })
           const dt = new DataTransfer()
           dt.items.add(file)
+          dt.items.add(new File([clipBytes], 'voice-note', { type: 'audio/wav' }))
           const target = document.querySelector(
             '[data-slot="composer-rich-input"][contenteditable="true"]',
           )
@@ -60,13 +62,17 @@ test.describe('attach: non-image file → chip → send → gateway lands it (AD
           )
           return { ok: true }
         },
-        { name: FILE_NAME, type: 'text/plain', b64 },
+        { name: FILE_NAME, type: 'text/plain', b64, clipBytes: CLIP_BYTES },
       )
       expect(res.ok).toBe(true)
       // 附件 chip 应在 DOM 里暴露文件名。
       await waitForBodyText(page, FILE_NAME, {
         timeout: 20000,
         label: 'attachment chip visible',
+      })
+      await waitForBodyText(page, 'voice-note.wav', {
+        timeout: 20000,
+        label: 'audio chip keeps its MIME-derived extension',
       })
     })
 
@@ -94,6 +100,11 @@ test.describe('attach: non-image file → chip → send → gateway lands it (AD
       expect(fs.readFileSync(path.join(ATTACH_DIR, landed as string))).toEqual(
         fs.readFileSync(filePath),
       )
+      const clip = fs
+        .readdirSync(ATTACH_DIR)
+        .find((name) => name.endsWith('-voice-note.wav'))
+      expect(clip).toBeTruthy()
+      expect(fs.readFileSync(path.join(ATTACH_DIR, clip!), 'utf8')).toBe(CLIP_BYTES)
     })
 
     stopByPort(stack.tokenPort)
