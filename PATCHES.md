@@ -8,11 +8,11 @@
 ## 1. Subtree 基准（Baseline）
 
 - 上游仓库：https://github.com/NousResearch/hermes-agent.git
-- 基准提交：`364f6582025d4c9c85690e1030924699f175b02d`（上游 tag **v1.0.7**）
+- 基准提交：`a6a705983d77be85fa50121eb5f7768f4f6c321d`（上游 tag **v1.0.8**）
 - vendor/hermes-desktop：上游 `apps/desktop`（含 src/ 渲染层、scripts/、vite.config.ts 等）
 - vendor/hermes-shared：上游 `apps/shared`（`@hermes/shared` 源码）
 - 引入方式：`git subtree add --squash`（对过滤提交执行，见 §2）
-- 当前子树 split：hermes-desktop: `234087e5d746ca1fbec5810857a418307267e3f6`；hermes-shared: `eb2eb1ac0eb344762bd523b7c6e27e5a2ae6c7e4`
+- 当前子树 split：hermes-desktop: `48a263a9bf51be50cfc7ccfa3976653dafe24dfc`；hermes-shared: `2d82b6e45edcbbb59a3e9e8e8e2539b204258ac9`
 
 ### 2. 引入方式说明（重要）
 
@@ -127,7 +127,7 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
 
 - vendor/hermes-desktop/src/lib/client-identity.ts、src/lib/host-capabilities.ts、src/store/native-notifications.ts
   - `VITE_WEB_BUILD` 启用 Web 客户端标识、浏览器通知和 `serverBackedPreviewWatch`；预览在所属网关上轮询 `/api/fs/stat`。
-  - 同步注意：不要设置 `data-hermes-desktop-host="browser"`；上游该标记还会切到同源单网关模式并关闭连接管理。保留按能力分流。
+  - 同步注意：Web 身份判断放在 `baseClientIdentity`，覆盖首次同步握手和后续异步上报。不要设置 `data-hermes-desktop-host="browser"`，该标记还会切到同源单网关模式并关闭连接管理。
 
 ## 5. 需注意的上游联动
 

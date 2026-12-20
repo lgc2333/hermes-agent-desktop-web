@@ -27,6 +27,7 @@ import { GatewayAdapter } from './gateway'
 import type { WebBridgeOptions } from './gateway'
 import { createWebPreviewWatch } from './gateway/preview-watch'
 import { createWebUiPreferences } from './gateway/ui-preferences'
+import { relayOwnerId } from './relay-owner'
 
 type Bridge = Window['hermesDesktop']
 
@@ -287,6 +288,7 @@ export function buildWebBridge(
     // main 新增桥面：桌面插件 profile 路由表（跨联合注册表免凭证路由）。Web 无
     // 桌面主进程/插件层，恒返回空表（类 3 空实现）。
     getProfileRoutes: async () => [],
+    relayOwnerId,
     // A 组：联合 agent 花名册（Bot Mode / capabilities scope-selector / profile
     // rail 的跨连接行）——逐条注册连接枚举 /api/profiles 后拍平，见 roster.ts。
     getAgentRoster: () => gateway.getAgentRoster(),

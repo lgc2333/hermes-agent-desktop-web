@@ -21,7 +21,7 @@
  *     拉取：mount / focus / 注册表变更，非定时轮询）；
  *   - 无 `remoteProfile`（桌面 SSH 连接的 profile 覆盖）—— `WebConnectionRecord`
  *     没有该字段，故 `targetProfile` 恒等于 `profile`；
- *   - 不移植 `shouldDeferLocalEnumeration`（connection-registry.ts:597-609）：那条
+ *   - 不移植 `shouldDeferLocalEnumeration`（connection-registry.ts）：那条
  *     是「本地后端池 + 延迟拨号」的守卫（避免枚举时凭空 spawn 一个本地 backend、
  *     造出幻影 `default` agent）。Web 没有池、也不 spawn——枚举就是对该连接注册的
  *     URL 发请求，不可达即上报 unreachable。且 Web 里唯一那条 local 形态连接
@@ -38,7 +38,7 @@ import type {
 
 import type { WebConnectionRecord } from '../registry'
 
-/** 上游 `RosterProfileMetadata`（connection-registry.ts:645-651）。 */
+/** 上游 `RosterProfileMetadata`（connection-registry-profile-metadata.ts）。 */
 export interface RosterProfileMetadata {
   display_name?: string
   description?: string
@@ -52,7 +52,7 @@ export interface RosterAgent extends DesktopRosterAgent {
   profileMetadata?: RosterProfileMetadata
 }
 
-/** 上游 `ConnectionAgents`（connection-registry.ts:613-629）。 */
+/** 上游 `ConnectionAgents`（connection-registry.ts）。 */
 export interface RosterSourceAgents {
   connection: WebConnectionRecord
   /** 枚举到的 profile 名；`null` = 不可达（与上游同语义）。 */
@@ -68,7 +68,7 @@ export interface DesktopAgentRosterPayload extends DesktopAgentRoster {
   primaryConnectionId: string
 }
 
-/** 上游 `labelSlug`（connection-registry.ts:150-159）逐字移植。 */
+/** 上游 `labelSlug`（connection-registry.ts）逐字移植。 */
 export function labelSlug(label: string): string {
   const slug = String(label || '')
     .trim()
@@ -88,7 +88,7 @@ function normalizeProfileName(profile: string): string {
   return String(profile || '').trim() || 'default'
 }
 
-/** 上游 `agentHandle`（connection-registry.ts:166-170）逐字移植。 */
+/** 上游 `agentHandle`（connection-registry.ts）逐字移植。 */
 export function agentHandle(
   profile: string,
   connectionLabel: string,
@@ -114,7 +114,7 @@ export function rosterSourceStatus(source: {
   }
 }
 
-/** 上游 `CANONICAL_KIND_PRIORITY`（connection-registry.ts:871）。 */
+/** 上游 `CANONICAL_KIND_PRIORITY`（connection-registry.ts）。 */
 const CANONICAL_KIND_PRIORITY: Record<DesktopConnectionKind, number> = {
   cloud: 3,
   local: 0,
@@ -123,7 +123,7 @@ const CANONICAL_KIND_PRIORITY: Record<DesktopConnectionKind, number> = {
 }
 
 /**
- * 上游 `pickCanonicalConnection`（connection-registry.ts:879-893）逐字移植：
+ * 上游 `pickCanonicalConnection`（connection-registry.ts）逐字移植：
  * 折叠后的同一 backend 行由哪条连接代表 —— 优先当前 primary，其次 kind
  * 优先级（local < ssh < remote < cloud），再次注册顺序。
  */
@@ -146,7 +146,7 @@ function pickCanonicalConnection<
 }
 
 /**
- * 上游 `buildAgentRoster`（connection-registry.ts:781-867）逐字移植：把逐连接
+ * 上游 `buildAgentRoster`（connection-registry.ts）逐字移植：把逐连接
  * 枚举拍平成联合花名册，去重策略（同连接+profile 折叠 → 同 install_id 折叠 →
  * `@name-device` handle）与桌面端完全一致。
  */
@@ -271,12 +271,17 @@ function parseProfiles(body: unknown): {
       bot_title?: unknown
       description?: unknown
       display_name?: unknown
+      display_name_from_machine?: unknown
       has_avatar?: unknown
       ui_meta?: unknown
     }
     const entry: RosterProfileMetadata = {}
 
-    if (typeof row.display_name === 'string' && row.display_name.trim()) {
+    if (
+      typeof row.display_name === 'string' &&
+      row.display_name.trim() &&
+      row.display_name_from_machine !== true
+    ) {
       entry.display_name = row.display_name.trim()
     }
 
@@ -299,7 +304,7 @@ function parseProfiles(body: unknown): {
       entry.has_avatar = row.has_avatar
     }
 
-    // 上游对**每个具名 profile** 都产出一条（可为空对象，connection-registry.ts:656-695 `profileMetadataFromApiProfiles`）——
+    // 上游 `profileMetadataFromApiProfiles` 对每个具名 profile 都产出一条（可为空对象）——
     // 别按「是否非空」裁剪，否则渲染层看到的形状与桌面端不一致。
     metadata[name] = entry
   }

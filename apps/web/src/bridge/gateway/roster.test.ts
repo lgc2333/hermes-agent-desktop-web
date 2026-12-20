@@ -224,6 +224,28 @@ describe('enumerateRosterSources', () => {
     })
   })
 
+  it('only drops display names synthesized from a machine label', async () => {
+    const api = vi.fn(async () => ({
+      profiles: [
+        {
+          name: 'default',
+          display_name: 'Server',
+          display_name_from_machine: true,
+          bot_title: 'Main',
+        },
+        { name: 'research', display_name: 'Server' },
+      ],
+    }))
+    const [source] = await enumerateRosterSources({
+      api: api as never,
+      connections: [conn('a', 'A')],
+    })
+    expect(source.profileMetadata).toEqual({
+      default: { title: 'Main' },
+      research: { display_name: 'Server' },
+    })
+  })
+
   it('keeps the profile list when the install-id probe fails', async () => {
     const api = vi.fn(async (request: { path: string }) => {
       if (request.path === '/api/status') {
