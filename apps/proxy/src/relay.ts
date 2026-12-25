@@ -117,17 +117,17 @@ export function upstreamUrl(target: string, request: Request): string {
   return `${target}${reqUrl.pathname}${reqUrl.search}`
 }
 
-/** 构造上游 WS URL：target + /api/ws + 原 query（剔除 target 参数，其余保留）。 */
+/** 构造上游 WS URL，剔除路由目标和仅供当前标签页识别聊天连接的标识。 */
 export function upstreamWsUrl(target: string, proxyUrl: URL): URL {
   const wsScheme = target.startsWith('https') ? 'wss' : 'ws'
   const parsed = new URL(target)
   // pathname 为 '/'（根目标）时省略前缀，避免拼出 '//api/ws' 双斜杠。
   const prefix = parsed.pathname === '/' ? '' : parsed.pathname
   // ADR-0022：透传客户端 pathname（默认 /api/ws）——流式 TTS 的
-  // /api/audio/speak-stream 等 WS 端点因此能到达网关；只剔除代理私有 target。
+  // /api/audio/speak-stream 等 WS 端点因此能到达网关。
   const upstream = new URL(`${wsScheme}://${parsed.host}${prefix}${proxyUrl.pathname}`)
   proxyUrl.searchParams.forEach((value, key) => {
-    if (key !== 'target') {
+    if (key !== 'target' && key !== 'desktop_login') {
       upstream.searchParams.append(key, value)
     }
   })

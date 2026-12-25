@@ -75,9 +75,9 @@ Deno.test('upstreamUrl: target + pathname + search', () => {
   )
 })
 
-Deno.test('upstreamWsUrl: default /api/ws, strips proxy target param', () => {
+Deno.test('upstreamWsUrl: strips proxy target and tab-local login id', () => {
   const url = new URL(
-    'ws://proxy:8787/api/ws?token=tok123&target=' +
+    'ws://proxy:8787/api/ws?token=tok123&desktop_login=tab-1&target=' +
       encodeURIComponent('http://gw:9119'),
   )
   const upstream = upstreamWsUrl('http://gw:9119', url)

@@ -63,6 +63,7 @@ import { GatewayFileDownloader } from './download'
 import type { SaveTextFileAsRequest } from './download'
 import { RemoteFsGit } from './fs-git'
 import { OauthBroker } from './oauth'
+import { RemoteLogins } from './remote-logins'
 import { probePluginRepoInBrowser } from './plugin-probe'
 import type { PluginProbeResult } from './plugin-probe'
 import { buildRosterPayload, enumerateRosterSources } from './roster'
@@ -114,6 +115,7 @@ export class GatewayAdapter {
   private readonly downloader: GatewayFileDownloader
   private readonly fsGit: RemoteFsGit
   private readonly oauth: OauthBroker
+  private readonly logins = new RemoteLogins()
   // M7：connectionApplied 订阅者。桌面端由 main 进程在 apply 后发 IPC；
   // Web 无后端子进程 → 桥内保存完成后自广播，驱动渲染层 use-gateway-boot
   // 的 softSwitch 重拨（否则修复连接后 boot-failure 覆盖层永不关闭）。
@@ -144,8 +146,23 @@ export class GatewayAdapter {
     return toHermesConnection(getPrimaryConnection())
   }
 
+  async getConnectionTarget(): Promise<string | null> {
+    // Like getConnection, Web resolves the primary independently of profile.
+    const { connections, primary } = loadRegistry()
+    return (
+      connections.find((row) => row.id === primary)?.id ?? connections[0]?.id ?? null
+    )
+  }
+
+  private dial(conn: WebConnectionRecord): GatewayWsUrlResult {
+    const wsUrl = wsUrlFor(conn)
+    return conn.authMode === 'oauth'
+      ? this.logins.dial(conn.url, wsUrl)
+      : { ok: true, wsUrl }
+  }
+
   async getGatewayWsUrl(): Promise<GatewayWsUrlResult> {
-    return { ok: true, wsUrl: wsUrlFor(getPrimaryConnection()) }
+    return this.dial(getPrimaryConnection())
   }
 
   /**
@@ -197,7 +214,7 @@ export class GatewayAdapter {
         String(payload.connectionId ?? '').trim(),
       )
 
-      return { ok: true, wsUrl: wsUrlFor(conn) }
+      return this.dial(conn)
     } catch (error) {
       return {
         error: error instanceof Error ? error.message : String(error),
@@ -570,7 +587,10 @@ export class GatewayAdapter {
   async oauthLoginConnectionConfig(
     remoteUrl: string,
   ): Promise<DesktopOauthLoginResult> {
-    return this.oauth.login(remoteUrl)
+    const signedIn = this.logins.beginSignIn(remoteUrl)
+    const result = await this.oauth.login(remoteUrl)
+    if (result.connected) signedIn()
+    return result
   }
 
   // ADR-0017：远端部署粘贴回跳（浏览器地址栏回调 URL → 代理完成交换）。
@@ -578,20 +598,28 @@ export class GatewayAdapter {
     remoteUrl: string,
     pasted: string,
   ): Promise<DesktopOauthLoginResult> {
-    return this.oauth.paste(remoteUrl, pasted)
+    const signedIn = this.logins.beginSignIn(remoteUrl)
+    const result = await this.oauth.paste(remoteUrl, pasted)
+    if (result.connected) signedIn()
+    return result
+  }
+
+  onRemoteLogout(callback: (id: string) => void): () => void {
+    return this.logins.subscribe(callback)
   }
 
   async oauthLogoutConnectionConfig(
     remoteUrl?: string,
   ): Promise<DesktopOauthLogoutResult> {
+    const finish = this.logins.beginSignOut(remoteUrl)
     // M5：登出同时清两种代理会话（OAuth token set + 密码 cookie jar）——
     // UI 不区分登出的是哪一种，幂等即可。
-    const [oauth] = await Promise.all([
+    const [oauth, passwordCleared] = await Promise.all([
       this.oauth.logout(remoteUrl),
-      proxySessionLogout(remoteUrl).catch(() => undefined),
-    ])
+      proxySessionLogout(remoteUrl).catch(() => false),
+    ]).finally(finish)
 
-    return oauth
+    return passwordCleared ? oauth : { ok: false, connected: true }
   }
 
   // ── M5：密码 "dashboard login" 会话（经代理 /api/proxy/session/*）──────
@@ -605,7 +633,9 @@ export class GatewayAdapter {
     const baseUrl = remoteUrl.replace(/\/+$/, '')
 
     try {
+      const signedIn = this.logins.beginSignIn(baseUrl)
       await proxySessionLogin(baseUrl, provider, username, password)
+      signedIn()
 
       return { ok: true, baseUrl, connected: true }
     } catch (error) {

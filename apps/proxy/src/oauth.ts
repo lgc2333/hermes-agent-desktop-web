@@ -57,6 +57,7 @@ export interface NativePkcePair {
 export interface NativeTokenSet {
   accessToken: string
   refreshToken: string
+  loginId?: string
   expiresAt: number
   provider: string
   userId: string
@@ -199,6 +200,7 @@ interface SessionCookiePayload {
   t: string // target
   a: string // accessToken
   r: string // refreshToken
+  l?: string // gateway login id (not the renderer's desktop_login)
   e: number // expiresAt
   p: string // provider
   u: string // userId
@@ -211,6 +213,7 @@ export function encodeSessionCookie(target: string, ts: NativeTokenSet): string 
     t: target,
     a: ts.accessToken,
     r: ts.refreshToken,
+    l: ts.loginId,
     e: ts.expiresAt,
     p: ts.provider,
     u: ts.userId,
@@ -244,6 +247,7 @@ export function decodeSessionCookie(value: string): {
       tokenSet: {
         accessToken: payload.a,
         refreshToken: payload.r ?? '',
+        ...(typeof payload.l === 'string' && payload.l ? { loginId: payload.l } : {}),
         expiresAt: Number(payload.e) || 0,
         provider: payload.p ?? '',
         userId: payload.u ?? '',
@@ -461,6 +465,7 @@ export function parseTokenResponse(body: unknown): NativeTokenSet {
   return {
     accessToken,
     refreshToken: String(b.refresh_token ?? ''),
+    ...(typeof b.login_id === 'string' && b.login_id ? { loginId: b.login_id } : {}),
     expiresAt: Number.isFinite(expiresAt) ? expiresAt : 0,
     provider: String(b.provider ?? ''),
     userId: String(b.user_id ?? ''),
@@ -514,7 +519,7 @@ export function parseCookies(header: string | null): Record<string, string> {
  * 重启丢失无害——只是少一层并发保护）。
  */
 export class OAuthStore {
-  /** target → 进行中的 refresh promise（并发去重；瞬态，非凭证）。 */
+  /** 同一份会话 cookie 的并发请求共用刷新；不能只按网关合并不同用户。 */
   private readonly refreshing = new Map<string, Promise<NativeTokenSet | null>>()
 
   constructor(readonly deps: OAuthDeps) {}
@@ -588,7 +593,11 @@ export class OAuthStore {
       return { bearer: session.tokenSet.accessToken, setCookie: null }
     }
 
-    const fresh = await this.refresh(target, session.tokenSet)
+    const fresh = await this.refresh(
+      target,
+      session.tokenSet,
+      await sha256B64url(cookieValue!),
+    )
     if (!fresh) {
       return { bearer: null, setCookie: null }
     }
@@ -666,8 +675,9 @@ export class OAuthStore {
   private refresh(
     target: string,
     tokenSet: NativeTokenSet,
+    sessionKey: string,
   ): Promise<NativeTokenSet | null> {
-    const inflight = this.refreshing.get(target)
+    const inflight = this.refreshing.get(sessionKey)
     if (inflight) {
       return inflight
     }
@@ -689,16 +699,18 @@ export class OAuthStore {
           return null
         }
 
-        return parseTokenResponse(body)
+        const fresh = parseTokenResponse(body)
+        if (!fresh.loginId && tokenSet.loginId) fresh.loginId = tokenSet.loginId
+        return fresh
       } catch {
         return null
       } finally {
-        this.refreshing.delete(target)
+        this.refreshing.delete(sessionKey)
       }
     }
 
     const promise = run()
-    this.refreshing.set(target, promise)
+    this.refreshing.set(sessionKey, promise)
 
     return promise
   }
@@ -1020,7 +1032,34 @@ export function createOauthEndpoints(
         }
       }
 
-      return json(200, { ok: true }, headers)
+      // Never derive an outbound target from cookie contents. Legacy untargeted
+      // logout and password-only sessions need no native request.
+      if (!target || !onlyName || !cookies[onlyName])
+        return json(200, { ok: true }, headers)
+      const session = decodeSessionCookie(cookies[onlyName])
+      let remoteConfirmed = false
+      if (
+        session?.target === target &&
+        session.tokenSet.loginId &&
+        (!opts.allowTarget || opts.allowTarget(target))
+      ) {
+        const { loginId, accessToken, refreshToken } = session.tokenSet
+        try {
+          const result = (await store.deps.postJson(
+            joinBase(target, '/auth/native/logout'),
+            {
+              login_id: loginId,
+              token: refreshToken || accessToken,
+              access_token: accessToken,
+            },
+            { timeoutMs: 5000 },
+          )) as { revoked?: boolean }
+          remoteConfirmed = result?.revoked === true
+        } catch {
+          // The cookie still expires if the gateway is offline.
+        }
+      }
+      return json(200, { ok: true, remoteConfirmed }, headers)
     },
   }
 }

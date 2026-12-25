@@ -297,8 +297,8 @@ export async function proxySessionLogin(
 }
 
 /** M5：清密码会话（代理转发 /auth/logout + 清 jar 与 cookie）。 */
-export async function proxySessionLogout(target?: string): Promise<void> {
-  await proxyFetch(`${proxyBaseUrl()}/api/proxy/session/logout`, {
+export async function proxySessionLogout(target?: string): Promise<boolean> {
+  const res = await proxyFetch(`${proxyBaseUrl()}/api/proxy/session/logout`, {
     method: 'POST',
     ...(target
       ? {
@@ -307,6 +307,7 @@ export async function proxySessionLogout(target?: string): Promise<void> {
         }
       : {}),
   })
+  return res.ok
 }
 
 /** M5：查询密码会话状态（cookie + target 匹配才 connected）。 */

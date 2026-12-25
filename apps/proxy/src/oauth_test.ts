@@ -316,6 +316,7 @@ function makeDeps(overrides: Partial<OAuthDeps> = {}): OAuthDeps & {
         return {
           access_token: 'access-1',
           refresh_token: 'refresh-1',
+          login_id: 'login-1',
           expires_at: 5000,
           provider: 'nous',
           user_id: 'u1',
@@ -411,6 +412,7 @@ Deno.test(
     const decoded = decodeSessionCookie(setCookie!)
     assertEquals(decoded?.tokenSet.accessToken, 'access-2')
     assertEquals(decoded?.tokenSet.refreshToken, 'refresh-2')
+    assertEquals(decoded?.tokenSet.loginId, 'login-1')
     // calls = loginAndGetCookie 的 token 交换 + 本次 refresh
     assertEquals(deps.calls.length, 2)
     assertEquals(deps.calls[1].url, 'http://gw:9119/auth/native/refresh')
@@ -419,6 +421,41 @@ Deno.test(
     assertEquals(again.bearer, 'access-2')
     assertEquals(again.setCookie, null)
     assertEquals(deps.calls.length, 2)
+  },
+)
+
+Deno.test(
+  'store: simultaneous logins on one gateway refresh independently',
+  async () => {
+    const target = 'https://gw.example'
+    const store = new OAuthStore(
+      makeDeps({
+        postJson: async (_url, body) => ({
+          access_token: (body as { refresh_token: string }).refresh_token,
+        }),
+      }),
+    )
+    const refresh = (id: string) =>
+      store.bearerFor(
+        encodeSessionCookie(
+          target,
+          parseTokenResponse({
+            access_token: `old-${id}`,
+            refresh_token: id,
+            login_id: id,
+          }),
+        ),
+        target,
+      )
+    const results = await Promise.all([refresh('one'), refresh('two')])
+    assertEquals(
+      results.map((r) => decodeSessionCookie(r.setCookie!)?.tokenSet.loginId),
+      ['one', 'two'],
+    )
+    assertEquals(
+      results.map((r) => r.bearer),
+      ['one', 'two'],
+    )
   },
 )
 
@@ -646,6 +683,45 @@ Deno.test(
       ),
     )
     assertEquals(((await empty.json()) as { connected: boolean }).connected, false)
+  },
+)
+
+Deno.test(
+  'handleLogout: failed or disallowed revocation still clears only the local cookie',
+  async () => {
+    const target = 'https://gateway.example/sub'
+    const deps = makeDeps()
+    const store = new OAuthStore(deps)
+    const { cookieValue } = await loginAndGetCookie(store, target)
+    for (const [allowed, value, expectedCalls] of [
+      [false, cookieValue, 1],
+      [
+        true,
+        encodeSessionCookie(
+          'https://other.example',
+          decodeSessionCookie(cookieValue)!.tokenSet,
+        ),
+        1,
+      ],
+      [true, cookieValue, 2],
+    ] as const) {
+      const endpoints = createOauthEndpoints(
+        store,
+        { isHttps: () => true },
+        { allowTarget: () => allowed },
+      )
+      const res = await endpoints.handleLogout(
+        new Request('https://proxy.example/auth/native/logout', {
+          method: 'POST',
+          headers: { cookie: `${oauthSessionCookieName(target)}=${value}` },
+          body: JSON.stringify({ target }),
+        }),
+      )
+      assertEquals(res.headers.get('set-cookie')?.includes('Max-Age=0'), true)
+      assertEquals((await res.json()).remoteConfirmed, false)
+      assertEquals(deps.calls.length, expectedCalls)
+    }
+    assertEquals(deps.calls[1].url, `${target}/auth/native/logout`)
   },
 )
 

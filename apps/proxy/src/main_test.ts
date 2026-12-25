@@ -607,7 +607,24 @@ function startOauthTarget(): {
           provider: 'nous',
           user_id: 'u-oauth',
         }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
+        {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Hermes-Login-Id': 'native-1',
+          },
+        },
+      )
+    }
+
+    if (path === '/auth/native/logout' && request.method === 'POST') {
+      return request.json().then((body) =>
+        Response.json({
+          revoked:
+            body.login_id === 'native-1' &&
+            body.token === 'refresh-oauth-1' &&
+            body.access_token === 'access-oauth-1',
+        }),
       )
     }
 
@@ -745,13 +762,15 @@ Deno.test(
       })
       assertEquals((await echo2.json()).auth, null)
 
-      // 登出：清浏览器 cookie（ADR-0023 无状态语义——凭证本体仍可解码，
-      // 登出 = 清 cookie；浏览器不再持有旧值即断开）。
+      // The gateway's login id stays in the httpOnly cookie, never the session response.
+      assertEquals(JSON.stringify(info).includes('native-1'), false)
       const logout = await fetch(`${proxy.url}/auth/native/logout`, {
         method: 'POST',
         headers: { cookie },
+        body: JSON.stringify({ target: target.url }),
       })
       assertEquals(logout.status, 200)
+      assertEquals((await logout.json()).remoteConfirmed, true)
       assertEquals((logout.headers.get('set-cookie') ?? '').includes('Max-Age=0'), true)
 
       // 浏览器 cookie 被清后：不带旧 cookie 查询 → 未连接。

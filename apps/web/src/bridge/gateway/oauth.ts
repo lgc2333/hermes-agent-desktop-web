@@ -128,9 +128,17 @@ export class OauthBroker {
           : {}),
       })
 
-      return { ok: res.ok, connected: false }
+      if (!res.ok) return { ok: false, connected: true }
+      const body = await res.json().catch(() => null)
+      return {
+        ok: true,
+        connected: false,
+        ...(typeof body?.remoteConfirmed === 'boolean'
+          ? { remoteConfirmed: body.remoteConfirmed }
+          : {}),
+      }
     } catch {
-      return { ok: false, connected: false }
+      return { ok: false, connected: true }
     }
   }
 

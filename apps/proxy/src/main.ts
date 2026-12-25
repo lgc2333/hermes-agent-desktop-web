@@ -251,6 +251,10 @@ async function proxyPostJson(
 
     try {
       const parsed = JSON.parse(text)
+      // v1.1.1 moves the native login id out of the token JSON for older clients.
+      const loginId = res.headers.get('X-Hermes-Login-Id')
+      if (res.ok && loginId && parsed?.access_token) parsed.login_id = loginId
+      if (!res.ok && url.endsWith('/auth/native/logout')) return { revoked: false }
       // 非 2xx 也返回解析后的 body（refresh 的 401 { error: session_expired }
       // 由 OAuthStore 判定；其余让调用方抛错）。
       if (!res.ok && !(parsed && typeof parsed === 'object')) {

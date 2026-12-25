@@ -54,6 +54,7 @@ export function buildWebBridge(
   const bridge: Bridge = {
     // ── 连接面（类 2）──────────────────────────────────────────────────────
     getConnection: () => gateway.getConnection(),
+    getConnectionTarget: () => gateway.getConnectionTarget(),
     // 上游可选面（A 组）：registry-scoped 拨号 / WS URL。
     getConnectionFor: (payload) => gateway.getConnectionFor(payload),
     getGatewayWsUrlFor: (payload) => gateway.getGatewayWsUrlFor(payload),
@@ -86,6 +87,7 @@ export function buildWebBridge(
     oauthPasteConnectionConfig: (url, pasted) =>
       gateway.oauthPasteConnectionConfig(url, pasted),
     oauthLogoutConnectionConfig: (url) => gateway.oauthLogoutConnectionConfig(url),
+    onRemoteLogout: (cb) => gateway.onRemoteLogout(cb),
     getSecretStorageEncryption: async () => ({ on: false }),
     setSecretStorageEncryption: async () => ({ on: false }),
     passwordLoginConnectionConfig: (url, provider, username, password) =>

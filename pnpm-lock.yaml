@@ -68,13 +68,16 @@ importers:
     dependencies:
       '@assistant-ui/core':
         specifier: 0.2.23
-        version: 0.2.23(@assistant-ui/store@0.2.22(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1))(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(assistant-cloud@0.1.40)(react@19.3.1)(zustand@5.0.15(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))
+        version: 0.2.23(@assistant-ui/store@0.2.22(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1))(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(assistant-cloud@0.1.40)(react@19.3.1)(zustand@5.0.15(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))
       '@assistant-ui/react':
         specifier: 0.14.29
         version: 0.14.29(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1))
       '@assistant-ui/react-streamdown':
         specifier: 0.3.23
         version: 0.3.23(@assistant-ui/react@0.14.29(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))(@streamdown/code@1.1.1(react@19.3.1))(@streamdown/math@1.0.4(react@19.3.1)(supports-color@11.0.0))(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(supports-color@11.0.0)
+      '@assistant-ui/tap':
+        specifier: 0.9.8
+        version: 0.9.8(@types/react@19.3.3)(react@19.3.1)
       '@audiowave/react':
         specifier: 0.6.2
         version: 0.6.2(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -601,15 +604,13 @@ packages:
       '@types/react':
         optional: true
 
-  '@assistant-ui/tap@0.9.12':
-    resolution: {integrity: sha512-VJrAPipWzhswHMUbO/8yTOyzGCJLYFFKtU22dlMx5ejmvktgErEgpAsHg7SARdB7Cd6skInSOHW0cMlGp155Hw==}
+  '@assistant-ui/tap@0.9.8':
+    resolution: {integrity: sha512-pajYWHwvsApAyEtK/TDSr2J2O6/fV1M+ZOmmkKM8apoE6JrC6F8IVKCU1b9rMkB0RidM2lrQxFpN9Ujw3mKEGQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^18 || ^19
     peerDependenciesMeta:
       '@types/react':
-        optional: true
-      react:
         optional: true
 
   '@audiowave/core@0.3.1':
@@ -6273,10 +6274,10 @@ snapshots:
 
   '@asamuzakjp/nwsapi@2.3.9': {}
 
-  '@assistant-ui/core@0.2.23(@assistant-ui/store@0.2.22(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1))(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(assistant-cloud@0.1.40)(react@19.3.1)(zustand@5.0.15(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))':
+  '@assistant-ui/core@0.2.23(@assistant-ui/store@0.2.22(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1))(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(assistant-cloud@0.1.40)(react@19.3.1)(zustand@5.0.15(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))':
     dependencies:
-      '@assistant-ui/store': 0.2.22(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
-      '@assistant-ui/tap': 0.9.12(@types/react@19.3.3)(react@19.3.1)
+      '@assistant-ui/store': 0.2.22(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
+      '@assistant-ui/tap': 0.9.8(@types/react@19.3.3)(react@19.3.1)
       assistant-stream: 0.3.37
       nanoid: 6.0.1
     optionalDependencies:
@@ -6328,9 +6329,9 @@ snapshots:
 
   '@assistant-ui/react@0.14.29(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1))':
     dependencies:
-      '@assistant-ui/core': 0.2.23(@assistant-ui/store@0.2.22(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1))(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(assistant-cloud@0.1.40)(react@19.3.1)(zustand@5.0.15(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))
-      '@assistant-ui/store': 0.2.22(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
-      '@assistant-ui/tap': 0.9.12(@types/react@19.3.3)(react@19.3.1)
+      '@assistant-ui/core': 0.2.23(@assistant-ui/store@0.2.22(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1))(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(assistant-cloud@0.1.40)(react@19.3.1)(zustand@5.0.15(@types/react@19.3.3)(react@19.3.1)(use-sync-external-store@1.6.0(react@19.3.1)))
+      '@assistant-ui/store': 0.2.22(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)
+      '@assistant-ui/tap': 0.9.8(@types/react@19.3.3)(react@19.3.1)
       '@radix-ui/primitive': 1.2.0
       '@radix-ui/react-collection': 1.2.0(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@radix-ui/react-compose-refs': 1.1.7(@types/react@19.3.3)(react@19.3.1)
@@ -6358,18 +6359,19 @@ snapshots:
       - redis
       - use-sync-external-store
 
-  '@assistant-ui/store@0.2.22(@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)':
+  '@assistant-ui/store@0.2.22(@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
-      '@assistant-ui/tap': 0.9.12(@types/react@19.3.3)(react@19.3.1)
+      '@assistant-ui/tap': 0.9.8(@types/react@19.3.3)(react@19.3.1)
       react: 19.3.1
       use-effect-event: 2.0.3(react@19.3.1)
     optionalDependencies:
       '@types/react': 19.3.3
 
-  '@assistant-ui/tap@0.9.12(@types/react@19.3.3)(react@19.3.1)':
+  '@assistant-ui/tap@0.9.8(@types/react@19.3.3)(react@19.3.1)':
+    dependencies:
+      react: 19.3.1
     optionalDependencies:
       '@types/react': 19.3.3
-      react: 19.3.1
 
   '@audiowave/core@0.3.1': {}
 
