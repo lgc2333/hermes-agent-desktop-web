@@ -11,13 +11,15 @@ import { LogView } from '@/components/ui/log-view'
 import type { DesktopConnectionConfig } from '@/global'
 import { useI18n } from '@/i18n'
 import { WEBAPP_LAUNCH_REQUIRED } from '@/lib/browser-launch-session'
-import { DESKTOP_DOCS_URL } from '@/lib/docs'
+import { DESKTOP_DOCS_URL, ROLLBACK_DOCS_URL } from '@/lib/docs'
 import { openExternalLink } from '@/lib/external-link'
 import { hostHas } from '@/lib/host-capabilities'
 import { ChevronLeft, ExternalLink, FileText, Loader2, LogIn, RefreshCw, SlidersHorizontal, Wrench } from '@/lib/icons'
 import { $desktopBoot, type DesktopBootState, triggerInPlaceBootRetry } from '@/store/boot'
 import { notifyError } from '@/store/notifications'
 import { $desktopOnboarding } from '@/store/onboarding'
+import { clearRemoteLaunchPicture } from '@/store/remote-launch'
+import { clearAllSidebarSnapshots } from '@/store/sidebar-snapshot'
 
 import { classifyLocalBootFailure, type LocalBootFailureCopy, localBootFailureCopy, plainBootFailureCopy } from './boot-failure-cause'
 import { BootFailureModal } from './boot-failure-modal'
@@ -149,7 +151,24 @@ function resolveRecoveryActions(input: RecoveryActionsInput): { actions: Recover
     }
   }
 
-  const damagedPayload = input.bundled && classifyLocalBootFailure(input.bootError) === 'installMissing'
+  const cause = classifyLocalBootFailure(input.bootError)
+
+  // Neither Retry nor Repair changes what this version can read, so the way back leads.
+  if (cause === 'savedState') {
+    const guideAction: RecoveryAction = {
+      key: 'saved-state-guide',
+      label: copy.savedStateGuide,
+      onClick: () => openExternalLink(ROLLBACK_DOCS_URL),
+      icon: <ExternalLink />
+    }
+
+    return {
+      actions: [guideAction, { ...retryAction, variant: 'secondary' }, { ...settingsAction, variant: 'ghost' }],
+      hint: copy.savedStateHint
+    }
+  }
+
+  const damagedPayload = input.bundled && cause === 'installMissing'
 
   const fixAction: RecoveryAction | null = damagedPayload
     ? {
@@ -476,6 +495,8 @@ export function BootFailureOverlay() {
     } catch {
       // Best effort: Settings still gives the user the actionable login path.
     } finally {
+      clearAllSidebarSnapshots()
+      clearRemoteLaunchPicture(true)
       setBusy(null)
       setView('connect')
     }
