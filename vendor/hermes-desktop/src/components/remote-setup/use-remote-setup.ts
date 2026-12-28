@@ -193,7 +193,7 @@ export function useRemoteSetup(options: RemoteSetupOptions): RemoteSetup {
 
   const setUrl = (value: string): void => {
     invalidateTarget()
-    setCredentials(current => ({ ...current, url: value, oauthConnected: false, tokenSet: false, tokenPreview: null }))
+    setCredentials(current => ({ ...current, url: value, token: '', oauthConnected: false, tokenSet: false, tokenPreview: null }))
     setRevision(value => value + 1)
   }
 

@@ -7,10 +7,45 @@ import {
   mediaStreamUpstreamRequest,
   normalizeTarget,
   parseAllowedTargets,
+  relayRest,
   targetAllowed,
   upstreamUrl,
   upstreamWsUrl,
 } from './relay.ts'
+
+Deno.test('relayRest: only forwards the selected gateway cookie jar', async () => {
+  const upstream = Deno.serve(
+    { hostname: '127.0.0.1', port: 0, onListen: () => {} },
+    (req) =>
+      Response.json({
+        cookie: req.headers.get('cookie'),
+        auth: req.headers.get('authorization'),
+      }),
+  )
+  try {
+    const target = `http://127.0.0.1:${upstream.addr.port}`
+    const req = new Request('http://proxy/api/echo', {
+      headers: { cookie: 'hermes_oauth_other=foreign; hermes_pwd_other=private' },
+    })
+    assertEquals(await (await relayRest(req, target)).json(), {
+      cookie: null,
+      auth: null,
+    })
+    assertEquals(await (await relayRest(req, target, { bearer: 'own' })).json(), {
+      cookie: null,
+      auth: 'Bearer own',
+    })
+    assertEquals(
+      await (await relayRest(req, target, { cookie: 'session=own' })).json(),
+      {
+        cookie: 'session=own',
+        auth: null,
+      },
+    )
+  } finally {
+    await upstream.shutdown()
+  }
+})
 
 Deno.test('targetAllowed: empty allowlist allows everything', () => {
   assertEquals(targetAllowed('http://127.0.0.1:5180', []), true)

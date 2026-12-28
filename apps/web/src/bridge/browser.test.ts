@@ -97,10 +97,11 @@ describe('browserAdapter 附件存储（ADR-0020）', () => {
     const file = new File(['hello'], 'report.pdf', { type: 'application/pdf' })
 
     const path = await adapter.saveImageFile(file, 'report.pdf')
-    expect(path).toMatch(/^web-blob:\/\/attach\/\d+\/report\.pdf$/)
+    expect(path).toMatch(/^web-blob:\/\/attach\/[a-f0-9]{32}\/report\.pdf$/)
 
     // File 分支不写 OPFS：web-blobs/ 目录应为空。
     expect(store.names()).toEqual([])
+    expect(await adapter.readAttachmentBlob(path)).toBe(file)
 
     const dataUrl = await adapter.readFileDataUrl(path)
     expect(dataUrl).toBe('data:application/pdf;base64,aGVsbG8=')
@@ -112,14 +113,44 @@ describe('browserAdapter 附件存储（ADR-0020）', () => {
     const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' })
 
     const path = await adapter.saveImageFile(blob, 'pasted.png')
-    expect(path).toMatch(/^web-blob:\/\/attach\/\d+\/pasted\.png$/)
+    expect(path).toMatch(/^web-blob:\/\/attach\/[a-f0-9]{32}\/pasted\.png$/)
 
     // Blob 分支不入 File 引用表：readFileDataUrl 从 OPFS 读。
     expect(store.names()).toHaveLength(1)
-    expect(store.names()[0]).toMatch(/^\d+-pasted\.png$/)
+    expect(store.names()[0]).toMatch(/-pasted\.png$/)
+    expect(await adapter.readAttachmentBlob(path)).toBe(blob)
 
     const dataUrl = await adapter.readFileDataUrl(path)
     expect(dataUrl).toBe('data:image/png;base64,AQID')
+  })
+
+  it('does not read an unregistered OPFS key or a released handle', async () => {
+    const store = new MemoryBlobStore()
+    const adapter = makeAdapter(store)
+    const read = vi.spyOn(store, 'read')
+    await store.write('99-private.png', new Blob(['unregistered']))
+    const path = await adapter.saveImageFile(new Blob(['attached']), 'a.png')
+    const lookalike = path.replace('/a.png', '-a.png')
+    expect(
+      await adapter.readAttachmentBlob('web-blob://attach/99/private.png'),
+    ).toBeNull()
+    expect(await adapter.readAttachmentBlob(lookalike)).toBeNull()
+    expect(await adapter.readAttachmentBlob('/repo/a.png')).toBeNull()
+    await adapter.releaseBlobFile(path)
+    expect(await adapter.readAttachmentBlob(path)).toBeNull()
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('does not reuse a previous page attachment handle for a new file of the same name', async () => {
+    const previous = makeAdapter()
+    const current = makeAdapter()
+    const stale = await previous.saveImageFile(
+      new File(['old'], 'same.png'),
+      'same.png',
+    )
+    const fresh = await current.saveImageFile(new File(['new'], 'same.png'), 'same.png')
+    expect(stale).not.toBe(fresh)
+    expect(await current.readAttachmentBlob(stale)).toBeNull()
   })
 
   it('readFileDataUrl 对虚拟路径未命中返回空串（组合层兜底 gateway REST 不变）', async () => {
@@ -166,7 +197,9 @@ describe('browserAdapter 附件存储（ADR-0020）', () => {
     const path = await adapter.savePastedText('hello paste')
     // web-blob://attach/<id>/pasted_content_<时间戳>_<随机>.txt：Blob id 在独立
     // 路径段，末段即上传给 gateway 的干净文件名。
-    expect(path).toMatch(/^web-blob:\/\/attach\/\d+\/pasted_content_[\w-]+\.txt$/)
+    expect(path).toMatch(
+      /^web-blob:\/\/attach\/[a-f0-9]{32}\/pasted_content_[\w-]+\.txt$/,
+    )
     expect(store.names()).toHaveLength(1)
 
     const dataUrl = await adapter.readFileDataUrl(path)

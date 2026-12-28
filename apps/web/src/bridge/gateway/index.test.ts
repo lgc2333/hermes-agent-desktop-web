@@ -571,6 +571,7 @@ describe('gatewayAdapter', () => {
     const result = await adapter.probeConnectionConfig('http://127.0.0.1:5999')
 
     expect(result.reachable).toBe(false)
+    expect(result.acceptsSessionToken).toBe(false)
     expect(result.error).toBe('fetch failed')
     vi.unstubAllGlobals()
   })
@@ -582,6 +583,62 @@ describe('gatewayAdapter', () => {
     expect(registry.connections).toHaveLength(1)
     expect(registry.connections[0].tokenPreview).toBe('mock…')
     expect(registry.connections[0].tokenSet).toBe(true)
+  })
+
+  it('round-trips an SSH description, preserves it on rename and clears it explicitly', async () => {
+    const row = { id: 'build-box', kind: 'ssh', label: 'Build box' } as const
+    const saved = await new GatewayAdapter().connectionsSave({
+      ...row,
+      description: ' night\n builds ',
+    })
+    expect(saved.connection.description).toBe('night builds')
+    expect(
+      saved.registry.connections.find((conn) => conn.id === row.id)?.description,
+    ).toBe('night builds')
+
+    const adapter = new GatewayAdapter()
+    const renamed = await adapter.connectionsSave({ ...row, label: 'Renamed' })
+    expect(renamed.connection.description).toBe('night builds')
+    await adapter.connectionsSave({ ...row, description: '  ' })
+    const { connections } = await adapter.connectionsList()
+    expect(connections.find((conn) => conn.id === row.id)?.description).toBeUndefined()
+  })
+
+  it('never inherits the primary token on a new connection or retains it after a retarget', async () => {
+    const adapter = new GatewayAdapter()
+    const row = {
+      id: 'prod',
+      kind: 'remote',
+      label: 'Prod',
+      authMode: 'token',
+    } as const
+    const created = await adapter.connectionsSave({
+      ...row,
+      url: 'https://prod.example',
+    })
+    expect(created.connection.tokenSet).toBe(false)
+
+    await adapter.connectionsSave({
+      ...row,
+      url: 'https://prod.example',
+      token: 'prod-token',
+    })
+    const sameTarget = await adapter.connectionsSave({
+      ...row,
+      url: 'https://prod.example/',
+    })
+    expect(sameTarget.connection.tokenPreview).toBe('prod…')
+    const changed = await adapter.connectionsSave({
+      ...row,
+      url: 'https://other.example',
+    })
+    expect(changed.connection.tokenSet).toBe(false)
+
+    const config = await adapter.saveConnectionConfig({
+      mode: 'remote',
+      remoteUrl: 'https://new-primary.example',
+    })
+    expect(config.remoteTokenSet).toBe(false)
   })
 
   it('connections.onChanged fires saved for a new connection and removed on delete', async () => {
@@ -706,6 +763,7 @@ describe('proxy mode (VITE_PROXY_URL set)', () => {
     )
     expect(result.reachable).toBe(true)
     expect(result.version).toBe('0.19.1')
+    expect(result.acceptsSessionToken).toBe(true)
     vi.unstubAllGlobals()
   })
 })
@@ -777,7 +835,70 @@ describe('m3 OAuth (proxy mode)', () => {
     const result = await adapter.probeConnectionConfig('http://127.0.0.1:9119')
 
     expect(result.authMode).toBe('oauth')
+    expect(result.acceptsSessionToken).toBe(false)
     expect(result.providers).toEqual([{ name: 'nous', displayName: 'nous' }])
+  })
+
+  it.each([
+    ['0.22.6', false],
+    ['0.23.0', false],
+    ['0.23.1-rc.1', false],
+    ['0.23.1', true],
+    ['v1.1.2+build', true],
+    ['0.0.0', true],
+    ['unknown', true],
+  ])(
+    'probe reports advertised token availability for mixed gateway version %s',
+    async (version, expected) => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse(200, {
+            version,
+            auth_required: true,
+            auth_flows: ['cookie', 'native_pkce'],
+            auth_providers: ['nous', 'session-token'],
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse(404, {}))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(
+        new GatewayAdapter().probeConnectionConfig('https://mixed.example/'),
+      ).resolves.toMatchObject({
+        authMode: 'oauth',
+        acceptsSessionToken: expected,
+        providers: [{ name: 'nous', displayName: 'nous' }],
+      })
+      expect(fetchMock.mock.calls).toEqual(
+        ['/api/status', '/api/auth/providers'].map((path) => [
+          `http://127.0.0.1:6722${path}`,
+          expect.objectContaining({
+            credentials: 'omit',
+            headers: { 'X-Hermes-Target': 'https://mixed.example' },
+          }),
+        ]),
+      )
+    },
+  )
+
+  it('probe offers token auth for a session-token-only gate', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(200, {
+        version: '1.1.2',
+        auth_required: true,
+        auth_flows: ['cookie'],
+        auth_providers: ['session-token'],
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(
+      new GatewayAdapter().probeConnectionConfig('https://token.example'),
+    ).resolves.toMatchObject({
+      authMode: 'token',
+      acceptsSessionToken: true,
+      providers: [],
+    })
   })
 
   it('probeConnectionConfig: loopback gateway (no gate) reports token', async () => {
@@ -1465,11 +1586,54 @@ describe('m5 password login ("dashboard login", proxy mode)', () => {
     expect(result.providers).toEqual([
       { name: 'password', displayName: 'Username & Password', supportsPassword: true },
     ])
+    expect(result.acceptsSessionToken).toBe(false)
     // providers 探测走代理 + target
     expect(fetchMock.mock.calls[1][0]).toBe('http://127.0.0.1:6722/api/auth/providers')
     expect(fetchMock.mock.calls[1][1].headers['X-Hermes-Target']).toBe(
       'http://127.0.0.1:9119',
     )
+  })
+
+  it('keeps the password form available when a newer gateway also offers a session token', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(
+          jsonResponse(200, {
+            version: '1.1.2',
+            auth_required: true,
+            auth_flows: ['cookie'],
+            auth_providers: ['password', 'session-token'],
+          }),
+        )
+        .mockResolvedValueOnce(
+          jsonResponse(200, {
+            providers: [
+              {
+                name: 'password',
+                display_name: 'Username & Password',
+                supports_password: true,
+              },
+              { name: 'session-token' },
+            ],
+          }),
+        ),
+    )
+
+    await expect(
+      new GatewayAdapter().probeConnectionConfig('https://password.example'),
+    ).resolves.toMatchObject({
+      authMode: 'oauth',
+      acceptsSessionToken: true,
+      providers: [
+        {
+          name: 'password',
+          displayName: 'Username & Password',
+          supportsPassword: true,
+        },
+      ],
+    })
   })
 
   it('probe: gated gateway with providers endpoint failure stays token (no native_pkce)', async () => {

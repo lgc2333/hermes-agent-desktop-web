@@ -8,11 +8,11 @@
 ## 1. Subtree 基准（Baseline）
 
 - 上游仓库：https://github.com/NousResearch/hermes-agent.git
-- 基准提交：`4f19896848cf7d09d934ec99c12f1c2e6c7de6ec`（上游 tag **v1.1.1**）
+- 基准提交：`d8778557d325ba4ad5c7da02ec9717c7e7b72e66`（上游 tag **v1.1.2**）
 - vendor/hermes-desktop：上游 `apps/desktop`（含 src/ 渲染层、scripts/、vite.config.ts 等）
 - vendor/hermes-shared：上游 `apps/shared`（`@hermes/shared` 源码）
 - 引入方式：`git subtree add --squash`（对过滤提交执行，见 §2）
-- 当前子树 split：hermes-desktop: `92bf838171766cfbd4cd3a2c0feb1ee2a99af659`；hermes-shared: `8b98aad162e9ad1e798c78a010b82eeda880333c`
+- 当前子树 split：hermes-desktop: `010609f5beaac7d681b6404e128b2b562c966fd4`；hermes-shared: `0e867c1a833592a85d5ca0f94dd7288a766b038d`
 
 ### 2. 引入方式说明（重要）
 
@@ -73,7 +73,7 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
 - vendor/hermes-desktop/src/components/remote-setup/use-remote-setup.ts
   - 改动：`RemoteSetup` 透出 `pasteSubmitting` / `passwordSignIn` / `pasteSignIn`；按 probe providers 计算 `passwordProvider`（`supportsPassword` 优先，否则首个 provider）传给 useRemoteOAuth
   - 原因：M5 需要 provider 名才能 POST /auth/password-login（Web 桥 `passwordLoginConnectionConfig(url, provider, …)`）
-  - 同步注意：上游若改 probe 结果的 provider 形状，按「supportsPassword 优先 + 首个回退」恢复
+  - 同步注意：上游若改 probe 结果的 provider 形状，按「supportsPassword 优先 + 首个回退」恢复；`setUrl` 必须同时清空未保存的 token，避免带到新网关
 
 - vendor/hermes-desktop/src/global.d.ts
   - 改动：新增 `DesktopPasswordLoginResult` 接口 + `hermesDesktop.passwordLoginConnectionConfig` 表面（M5 密码 "dashboard login"）；新增 `oauthPasteConnectionConfig(remoteUrl, pasted)` 表面（M6 paste-back，ADR-0017）。`oauthLoginConnectionConfig` 保持上游 2026-10-08 的新签名 `(remoteUrl, options?: DesktopOauthLoginOptions)` 并保留 paste 面（两处改动同段，合并时取上游签名 + 追加 paste）
@@ -88,7 +88,7 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
     Web 无 desktop.cloud 表面，一律走嵌入式 Gateway settings 面板；已删除 overlay
     内直连 OAuth 弹窗路径。上游在 `signInRemote` 里追加的 cloud 阶梯
     （`reestablishCloudAgentSession`）被该路由取代 → 其 import 须一并删掉，否则
-    typecheck 报未使用导入
+    typecheck 报未使用导入。重新登录前仍须清除侧栏与启动快照，避免显示上个账号的聊天。
 
 - vendor/hermes-desktop/src/i18n/en.ts / zh.ts / types.ts
   - 改动：settings.gateway 与 install 两节新增 authUsername / authPassword（install 另有 authNeedsPassword，M5）；新增 authPasteHint / authPastePlaceholder / authPasteSubmit（M6，两节同键）；types.ts 同步声明
@@ -175,6 +175,7 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
     文件；上游在 vendored vite.config.ts 用 resolve.alias 指到真实 sibling，
     我们 apps/web/vite.config.ts 同样需镜像该别名（+ optimizeDeps.exclude）。
     缺失则 rolldown 构建报 `"./dist/driver.js.iife.js" is not exported`。
+  - `assistantUiPatches` 要同时接入 Vite 与开发预打包，按依赖源码精确匹配。若升级后匹配失败，核对锁文件与上游脚本，不要跳过校验。
 
 - apps/web/tsconfig.json `lib`
   - 上游渲染层直接用较新 lib 特性（v0.23.0 起 `Promise.withResolvers`，见
@@ -195,6 +196,7 @@ ref 保护——HEAD 树不变（含补丁），其相对锚点 delta = 恰好�
     no-op 回读（如 `getSecretStorageEncryption` → `{ on: false }`）。
   - `profile.downloadArchive` 走网关的下载端点；不注册 `selectSavePath`，否则上游会选中无法落盘的桌面分支。
   - `getGatewayFileStreamUrl` 走同源媒体代理（ADR-0022），保留上游传入的网关、profile 和会话归属。
+  - `uploadLocalFile` 只接收本页签发的浏览器附件句柄。与上游 `local-file-upload.ts` 核对空表单探测响应；探测和实际发送之间不能重新选择网关。
   - 上游删掉的必填面要**一起删桥层实现**，不能留着当兼容层：`const bridge: Bridge = {…}`
     是全新对象字面量，多出的成员会触发 excess property 报错（typecheck 红）。
     **pool 面随 release 反复增删**（v0.22.1 删 → v0.22.2 回 → v0.22.5 再删，同名

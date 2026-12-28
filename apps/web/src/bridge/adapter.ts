@@ -15,18 +15,20 @@
 import type {
   BackendExit,
   HermesApiRequest,
+  HermesLocalFileUploadRequest,
   HermesWindowState,
   DesktopBootProgress,
 } from '@/global'
 
 import { browserNotificationsAllowed } from '@/lib/browser-notifications'
-import { BrowserAdapter } from './browser'
+import { BrowserAdapter, isBrowserBlobPath } from './browser'
 import type { AttachmentBlobStore } from './blob-store'
 import { DeniedAdapter } from './denied'
 import { GatewayAdapter } from './gateway'
 import type { WebBridgeOptions } from './gateway'
 import { createWebPreviewWatch } from './gateway/preview-watch'
 import { createWebUiPreferences } from './gateway/ui-preferences'
+import { isChatUploadPath, postChatUploadJson, uploadLocalFile } from './gateway/upload'
 import { relayOwnerId } from './relay-owner'
 
 type Bridge = Window['hermesDesktop']
@@ -43,13 +45,15 @@ export function buildWebBridge(
   const previewWatch = createWebPreviewWatch()
 
   /**
-   * 文件 → data-url 的组合链路（浏览器虚拟路径优先，回落 gateway）。
+   * 文件 → data-url 的组合链路（浏览器虚拟路径只读浏览器，其余走 gateway）。
    * `readFileDataUrl`（预览）与 `readFileDataUrlForAttach`（附件）共用同一条：
    * 桌面端 attach 另有更高上限，Web 侧上限由 gateway 常量决定（files.py：
    * 预览 512KiB / 源 64MiB），桥侧无差异（ADR-0027）。
    */
   const readFileDataUrl = async (path: string) =>
-    (await browser.readFileDataUrl(path)) || gateway.readFileDataUrl(path)
+    isBrowserBlobPath(path)
+      ? browser.readFileDataUrl(path)
+      : gateway.readFileDataUrl(path)
 
   const bridge: Bridge = {
     // ── 连接面（类 2）──────────────────────────────────────────────────────
@@ -62,7 +66,17 @@ export function buildWebBridge(
     getGatewayWsUrl: () => gateway.getGatewayWsUrl(),
 
     // ── REST（类 2）────────────────────────────────────────────────────────
-    api: <T>(request: HermesApiRequest) => gateway.api<T>(request),
+    api: <T>(request: HermesApiRequest) =>
+      // The renderer can bypass uploadLocalFile when it already has a data URL.
+      !options.api &&
+      request.method?.toUpperCase() === 'POST' &&
+      isChatUploadPath(request.path) &&
+      request.body !== undefined &&
+      !request.upload &&
+      request.expectedTransferUrl === undefined &&
+      request.expectedTransferSource === undefined
+        ? postChatUploadJson<T>(request)
+        : gateway.api<T>(request),
     // 上游 2026-11-03 新增可选面：本机 UI 偏好共享存储（主题/键位等）。浏览器
     // 等价 = gateway 的 /api/ui-preferences 经代理读写，见 ui-preferences.ts。
     uiPreferences: createWebUiPreferences(),
@@ -178,12 +192,15 @@ export function buildWebBridge(
     readDir: (path) => gateway.readDir(path),
     readFileText: (path, options) => gateway.readFileText(path, options),
     writeTextFile: (path, content) => gateway.writeTextFile(path, content),
-    // 虚拟 blob 路径（web-blob://，ADR-0020）优先浏览器存储（File 引用 /
+    // 虚拟 blob 路径（web-blob://，ADR-0020）只读浏览器存储（File 引用 /
     // OPFS）；其余走 gateway REST。
     readFileDataUrl,
     // C 组：attach 专用读 —— 与 readFileDataUrl 同一条组合链路（见上），
     // 渲染层本就有 `?? readFileDataUrl` 回落，这里把可选面补齐。
     readFileDataUrlForAttach: readFileDataUrl,
+    // 类 2：只把浏览器选定的附件上传到所属网关的聊天暂存路由。
+    uploadLocalFile: <T>(request: HermesLocalFileUploadRequest) =>
+      uploadLocalFile<T>(request, (path) => browser.readAttachmentBlob(path)),
     saveGatewayFile: (payload) => gateway.saveGatewayFile(payload),
     // 上游可选面 saveTextFileAs（`/save` 命令的落盘腿）：桌面是保存对话框 +
     // 主进程写盘；浏览器等价 = Blob 下载（落盘位置由浏览器决定，返回文件名）。

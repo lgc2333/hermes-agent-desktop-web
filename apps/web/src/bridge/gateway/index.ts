@@ -47,6 +47,7 @@ import {
   getPrimaryConnection,
   hasConnection,
   loadRegistry,
+  normalizeConnectionDescription,
   readProfilePreference,
   removeConnection,
   requireFileConnection,
@@ -70,6 +71,7 @@ import { buildRosterPayload, enumerateRosterSources } from './roster'
 import type { DesktopAgentRosterPayload } from './roster'
 import {
   fetchProxyMeta,
+  normalizeTargetUrl,
   probeAuthProviders,
   proxyBaseUrl,
   proxySessionLogin,
@@ -89,6 +91,25 @@ export const WEB_VERSION =
 export type { BridgeApi } from './fs-git'
 // 保持 './gateway' 既有导入面（gateway.test.ts / adapter.ts）。
 export { toHermesConnection, webApi } from './rest'
+
+const SESSION_TOKEN_PROVIDER = 'session-token'
+
+/** Desktop probeRemoteAuthMode: mixed gates before 0.23.1 accepted tokens on WS, not REST. */
+function mixedGateAcceptsSessionToken(version?: string): boolean {
+  const parsed =
+    /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?(?:\+[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/.exec(
+      version?.trim() ?? '',
+    )
+  // Trust an advertised capability on unknown or unstamped versions, as Desktop does.
+  if (!parsed || parsed[1] !== '0') return true
+  const minor = Number(parsed[2])
+  const patch = Number(parsed[3])
+  return (
+    (minor === 0 && patch === 0) ||
+    minor > 23 ||
+    (minor === 23 && (patch > 1 || (patch === 1 && !parsed[4])))
+  )
+}
 
 /**
  * ADR-0022：媒体路径 → 网关侧文件路径（镜像 vendor media.ts filePathFromMediaPath：
@@ -168,7 +189,7 @@ export class GatewayAdapter {
   /**
    * Registry-scoped 连接解析（getConnectionFor / getGatewayWsUrlFor 共用）。
    * 未知 id（含空 id）→ 抛 `No connection with id "x".` —— 上游
-   * `registryDialConnectionId`（connection-registry.ts:575-584）同款：空 id 不是
+   * `registryDialConnectionId`（connection-registry.ts）同款：空 id 不是
    * `registry.primary`（上游注释给了 #90477 的理由：scoped 调用方丢 id 时会拨到
    * 另一台机器），**不静默塌回 primary**。
    */
@@ -494,7 +515,7 @@ export class GatewayAdapter {
   async testConnectionConfig(
     payload: DesktopConnectionConfigInput,
   ): Promise<DesktopConnectionTestResult> {
-    return this.probe(payload.remoteUrl ?? getPrimaryConnection().url)
+    return this.probe(this.applyConfigToRecord(getPrimaryConnection(), payload))
   }
 
   async probeConnectionConfig(
@@ -503,11 +524,10 @@ export class GatewayAdapter {
     try {
       // 探活恒经代理（ADR-0016）：白名单/CORS 以真实链路为准，直连会
       // 假绿（绕过白名单）或假红（容器内网域名浏览器不可达）。
+      // A draft URL must never receive registry tokens or session cookies.
       const status = await fetch(`${proxyBaseUrl()}/api/status`, {
-        headers: {
-          'X-Hermes-Session-Token': getPrimaryConnection().token,
-          'X-Hermes-Target': remoteUrl.replace(/\/+$/, ''),
-        },
+        credentials: 'omit',
+        headers: { 'X-Hermes-Target': normalizeTargetUrl(remoteUrl) },
       })
 
       if (!status.ok) {
@@ -515,6 +535,7 @@ export class GatewayAdapter {
           baseUrl: remoteUrl,
           reachable: false,
           authMode: 'unknown',
+          acceptsSessionToken: false,
           providers: [],
           version: null,
           error: `HTTP ${status.status}`,
@@ -529,21 +550,20 @@ export class GatewayAdapter {
         auth_providers?: string[]
       } | null
 
-      // M5：/api/auth/providers（public）下发 provider 形状——supports_password
-      // 驱动 UI 显示 "dashboard login" 用户名/密码表单（桌面端同款判定：
-      // 全部 provider 支持密码才视为密码门禁）。失败回退到 status 的名字列表。
-      const enriched = await probeAuthProviders(remoteUrl)
-      const fallbackProviders: DesktopAuthProvider[] = (json?.auth_providers ?? []).map(
-        (name) => ({ name, displayName: name }),
-      )
-      const providers: DesktopAuthProvider[] = (enriched ?? fallbackProviders).map(
-        (p) => ({
-          name: p.name,
-          displayName: p.displayName,
-          supportsPassword: p.supportsPassword,
-        }),
-      )
+      const names = Array.isArray(json?.auth_providers) ? json.auth_providers : []
+      const nativePkce =
+        Array.isArray(json?.auth_flows) && json.auth_flows.includes('native_pkce')
+      const advertisesToken = names.includes(SESSION_TOKEN_PROVIDER)
+      // Preserve the password-only login used by old gateways without native_pkce.
+      // session-token is a capability marker, not a sign-in provider for the form.
+      let providers: DesktopAuthProvider[] = names
+        .filter((name) => name !== SESSION_TOKEN_PROVIDER)
+        .map((name) => ({ name, displayName: name }))
+      if (nativePkce || !advertisesToken || providers.length > 0) {
+        providers = (await probeAuthProviders(remoteUrl)) ?? providers
+      }
       const supportsPassword = providers.some((p) => p.supportsPassword)
+      const version = typeof json?.version === 'string' ? json.version : undefined
 
       // M3：真 gateway 无 auth_mode 字段，按 auth_required + auth_flows 判定；
       // M5：密码门禁（gated + 无 native_pkce 的旧网关或纯密码 provider）
@@ -551,7 +571,7 @@ export class GatewayAdapter {
       // 登录换成了用户名/密码表单；旧 mock 的 auth_mode 字段保留兼容。
       const authMode =
         json?.auth_required === true
-          ? (json.auth_flows ?? []).includes('native_pkce') || supportsPassword
+          ? nativePkce || supportsPassword
             ? 'oauth'
             : 'token'
           : json?.auth_required === false
@@ -566,8 +586,11 @@ export class GatewayAdapter {
         baseUrl: remoteUrl,
         reachable: true,
         authMode,
+        acceptsSessionToken:
+          authMode === 'token' ||
+          (advertisesToken && mixedGateAcceptsSessionToken(version)),
         providers,
-        version: json?.version ?? null,
+        version: version ?? null,
         error: null,
       }
     } catch (error) {
@@ -575,6 +598,7 @@ export class GatewayAdapter {
         baseUrl: remoteUrl,
         reachable: false,
         authMode: 'unknown',
+        acceptsSessionToken: false,
         providers: [],
         version: null,
         error: error instanceof Error ? error.message : String(error),
@@ -704,31 +728,36 @@ export class GatewayAdapter {
     registry: DesktopConnectionsRegistry
   }> {
     const id = payload.id ?? `conn-${Date.now().toString(36)}`
-    // 'saved' = 新建或纯展示改名（#95393 refresh push）；'updated' = 端点/认证
+    // 'saved' = 新建或纯展示编辑（#95393 refresh push）；'updated' = 端点/认证
     // 实质编辑（消费方需 dispose 并重拨次级 gateway）。
-    const existed = loadRegistry().connections.some((c) => c.id === id)
-    const previous = existed
-      ? loadRegistry().connections.find((c) => c.id === id)
-      : undefined
+    const previous = loadRegistry().connections.find((c) => c.id === id)
+    const url = payload.url ?? previous?.url ?? ''
+    const authMode = payload.authMode ?? previous?.authMode ?? 'token'
+    const description =
+      payload.kind === 'ssh'
+        ? normalizeConnectionDescription(payload.description ?? previous?.description)
+        : undefined
+    const savedToken =
+      previous && normalizeTargetUrl(previous.url) === normalizeTargetUrl(url)
+        ? previous.token
+        : ''
     const record: WebConnectionRecord = {
       id,
       kind: payload.kind,
       label: payload.label,
-      url: payload.url ?? '',
-      authMode: payload.authMode ?? 'token',
-      token:
-        payload.authMode === 'oauth'
-          ? ''
-          : (payload.token ?? getPrimaryConnection().token),
+      ...(description ? { description } : {}),
+      url,
+      authMode,
+      token: authMode === 'oauth' ? '' : (payload.token ?? savedToken),
     }
     upsertConnection(record)
     // 注册表变更推送（上游 sync 2026-08-27）：语义对齐桌面 main，见 vendor
     // use-gateway-boot.ts / connection-switcher.tsx 的 onChanged 消费方。
     this.notifyConnectionsChanged(
-      // 新建，或仅 label 改名（#95393 refresh push）→ 'saved'；
+      // 新建，或仅改展示字段（#95393 refresh push）→ 'saved'；
       // 端点 / 认证实质编辑 → 'updated'：消费方 dispose 并重拨次级 gateway。
-      !existed ||
-        (record.kind === previous?.kind &&
+      !previous ||
+        (record.kind === previous.kind &&
           record.url === previous.url &&
           record.authMode === previous.authMode &&
           record.token === previous.token)
@@ -739,16 +768,22 @@ export class GatewayAdapter {
 
     return {
       ok: true,
-      connection: {
-        id,
-        kind: record.kind,
-        label: record.label,
-        url: record.url,
-        authMode: record.authMode,
-        tokenSet: Boolean(record.token),
-        tokenPreview: record.token ? `${record.token.slice(0, 4)}…` : null,
-      },
+      connection: this.toRegistryConnection(record),
       registry: await this.connectionsList(),
+    }
+  }
+
+  private toRegistryConnection(record: WebConnectionRecord): DesktopRegistryConnection {
+    const { id, kind, label, description, url, authMode, token } = record
+    return {
+      id,
+      kind,
+      label,
+      ...(description ? { description } : {}),
+      url,
+      authMode,
+      tokenSet: Boolean(token),
+      tokenPreview: token ? `${token.slice(0, 4)}…` : null,
     }
   }
 
@@ -761,15 +796,7 @@ export class GatewayAdapter {
       launchMode: store.launchMode,
       lastUsed: store.lastUsed,
       secureTokenStorage: true,
-      connections: store.connections.map((c) => ({
-        id: c.id,
-        kind: c.kind,
-        label: c.label,
-        url: c.url,
-        authMode: c.authMode,
-        tokenSet: Boolean(c.token),
-        tokenPreview: c.token ? `${c.token.slice(0, 4)}…` : null,
-      })),
+      connections: store.connections.map((c) => this.toRegistryConnection(c)),
     }
   }
 
@@ -814,7 +841,7 @@ export class GatewayAdapter {
       return { ok: false, error: 'unknown connection', reachable: false, version: null }
     }
 
-    return this.probe(record.url)
+    return this.probe(record)
   }
 
   // ── ssh / cloud 空面 ─────────────────────────────────────────────────────
@@ -935,17 +962,18 @@ export class GatewayAdapter {
 
     if (payload.remoteUrl !== undefined) {
       next.url = payload.remoteUrl
+      if (normalizeTargetUrl(next.url) !== normalizeTargetUrl(record.url))
+        next.token = ''
     }
 
     if (payload.remoteAuthMode !== undefined) {
       next.authMode = payload.remoteAuthMode
-      if (payload.remoteAuthMode === 'oauth') {
-        // OAuth 凭证在代理 httpOnly 会话；清掉 token 模式残留的静态 token。
-        next.token = ''
-      }
     }
 
-    if (payload.remoteToken !== undefined && payload.remoteToken !== '') {
+    if (next.authMode === 'oauth') {
+      // OAuth 凭证在代理 httpOnly 会话；清掉 token 模式残留的静态 token。
+      next.token = ''
+    } else if (payload.remoteToken) {
       next.token = payload.remoteToken
     }
 
@@ -954,8 +982,41 @@ export class GatewayAdapter {
     return next
   }
 
-  private async probe(remoteUrl: string): Promise<DesktopConnectionTestResult> {
+  private async probe(conn: WebConnectionRecord): Promise<DesktopConnectionTestResult> {
+    const remoteUrl = conn.url
     const probe = await this.probeConnectionConfig(remoteUrl)
+
+    // Public status cannot validate a token selected instead of interactive login.
+    // The proxy upgrades only after the gateway accepts the upstream handshake.
+    if (probe.reachable && probe.authMode === 'oauth' && conn.authMode === 'token') {
+      const accepted =
+        Boolean(probe.acceptsSessionToken && conn.token.trim()) &&
+        (await new Promise<boolean>((resolve) => {
+          const socket = new WebSocket(wsUrlFor(conn))
+          let timer: number
+          const finish = (event?: Event) => {
+            window.clearTimeout(timer)
+            socket.removeEventListener('close', finish)
+            socket.removeEventListener('error', finish)
+            socket.removeEventListener('open', finish)
+            socket.close()
+            resolve(event?.type === 'open')
+          }
+          timer = window.setTimeout(finish, 10000)
+          socket.addEventListener('open', finish)
+          socket.addEventListener('error', finish)
+          socket.addEventListener('close', finish)
+        }).catch(() => false))
+      if (!accepted) {
+        return {
+          ok: false,
+          baseUrl: remoteUrl,
+          reachable: true,
+          version: probe.version,
+          error: 'Could not connect with this session token.',
+        }
+      }
+    }
 
     return {
       ok: probe.reachable,

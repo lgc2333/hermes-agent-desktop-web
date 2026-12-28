@@ -108,6 +108,7 @@ const STRIP_HEADERS = new Set([
   'host',
   'content-length',
   'x-hermes-target',
+  'cookie', // Browser cookies belong to the proxy. Only inject the target's own jar.
 ])
 
 /** 构造上游 REST URL：target + 请求的 pathname/search。 */

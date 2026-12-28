@@ -8,7 +8,7 @@
  *   5) 其余全部转发：REST 透传（X-Hermes-Target 头）或 WS 中继
  *      （/api/ws?target=<encoded gateway url>）。
  *
- * M3 OAuth 集成：OAuth 会话存在时（per-target httpOnly cookie
+ * M3 OAuth 集成：未显式提交静态 token 且 OAuth 会话存在时（per-target httpOnly cookie
  * `hermes_oauth_<hash>`，ADR-0023），REST 转发注入 Authorization: Bearer，
  * WS 拨号先 mint 单次 ticket。
  * 凭证模型（ADR-0023）：OAuth token set / 密码 jar 编码进浏览器 httpOnly
@@ -346,18 +346,19 @@ async function handleWs(
     return jsonResponse(403, { detail: 'target not allowed' }, request)
   }
 
-  // OAuth 会话 / 密码会话（ADR-0023：per-target cookie 解码）：为本次拨号
-  // mint 单次 ws-ticket（gated gateway 拒绝 ?token=）。两种会话互斥存在，
-  // 先 OAuth 后密码；refresh 产生的新凭证经 101 升级响应 Set-Cookie 写回。
-  const oauthCookie = readOauthCookie(request, target)
-  const passwordCookie = readPasswordCookie(request, target)
+  // 非空显式 token 由网关直接验证：不换票、不刷新残留会话。其余保留
+  // OAuth → 密码会话的顺序，refresh 产生的新凭证经 101 Set-Cookie 写回。
+  const explicitToken = Boolean(url.searchParams.get('token')?.trim())
   // upgrade 后 request.headers 不可再读——Secure 标志必须在升级前算好。
   const secure = isHttpsRequest(request)
-  const oauth = await oauthStore.wsTicketFor(oauthCookie, target)
-  const password = oauth.ticket
+  const oauth = explicitToken
     ? null
-    : await sessionStore.wsTicketFor(passwordCookie, target)
-  const ticket = oauth.ticket ?? password?.ticket ?? null
+    : await oauthStore.wsTicketFor(readOauthCookie(request, target), target)
+  const password =
+    explicitToken || oauth?.ticket
+      ? null
+      : await sessionStore.wsTicketFor(readPasswordCookie(request, target), target)
+  const ticket = oauth?.ticket ?? password?.ticket ?? null
   // 无会话且无静态 token：gated gateway 拨号必败。必须在 upgrade 前拒绝
   // （401），否则浏览器先拿 101、随后立刻断开——渲染层误判已连接 → 跳
   // 模型选择 → 鉴权 401 → 跳回 setup → 重拨循环（OAuth 取消后实测的闪断
@@ -392,7 +393,7 @@ async function handleWs(
     const upgraded = Deno.upgradeWebSocket(request)
     // ADR-0023 决策 5：拨号期间 refresh 产生的新凭证经 101 升级响应
     // Set-Cookie 写回（Portal RT 旋转 + reuse-detection 要求立即写回）。
-    if (oauth.setCookie) {
+    if (oauth?.setCookie) {
       upgraded.response.headers.append(
         'Set-Cookie',
         sessionCookieValue(oauthSessionCookieName(target), oauth.setCookie, { secure }),
@@ -473,7 +474,18 @@ async function handleMediaStream(
   }
   const profile = url.searchParams.get('profile')?.trim() || undefined
   const sessionId = url.searchParams.get('session_id')?.trim() || undefined
-  const token = url.searchParams.get('token') || null
+  const token = url.searchParams.get('token')
+  const upstream = mediaStreamUpstreamRequest(
+    target,
+    filePath,
+    profile,
+    request.headers,
+    sessionId,
+  )
+  if (token?.trim()) {
+    upstream.headers.set('x-hermes-session-token', token)
+    return withCors(await relayRest(upstream, target), request)
+  }
 
   const oauthCookie = readOauthCookie(request, target)
   const passwordCookie = readPasswordCookie(request, target)
@@ -488,18 +500,6 @@ async function handleMediaStream(
     extraSetCookies.push(
       sessionCookieValue(oauthSessionCookieName(target), oauthRotated, { secure }),
     )
-  }
-
-  const upstream = mediaStreamUpstreamRequest(
-    target,
-    filePath,
-    profile,
-    request.headers,
-    sessionId,
-  )
-  // token 模式（无 OAuth/密码会话）：把 query 里的 token 转成上游凭证头。
-  if (!bearer && !cookie && token) {
-    upstream.headers.set('x-hermes-session-token', token)
   }
 
   return withCors(
@@ -682,6 +682,11 @@ export function createProxyHandler(
     }
     if (!allowTarget(target)) {
       return jsonResponse(403, { detail: 'target not allowed' }, request)
+    }
+
+    // 显式 token 不与浏览器 cookie 混用，401/403 直接交回，不回退到残留会话。
+    if (request.headers.get('x-hermes-session-token')?.trim()) {
+      return withCors(await relayRest(request, target), request)
     }
 
     // M3/M5 + ADR-0023：per-target 会话 cookie 解码注入（OAuth Bearer /

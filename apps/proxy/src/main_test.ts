@@ -653,11 +653,19 @@ function startOauthTarget(): {
       })
     }
 
-    // REST echo：回显 Authorization（验证代理注入 Bearer）。
-    if (path === '/api/echo') {
+    // REST / media echo: observe the credential that actually reached the gateway.
+    if (path === '/api/echo' || path === '/api/files/stream') {
+      const token = request.headers.get('x-hermes-session-token')
       return new Response(
-        JSON.stringify({ auth: request.headers.get('authorization') ?? null }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } },
+        JSON.stringify({
+          auth: request.headers.get('authorization'),
+          cookie: request.headers.get('cookie'),
+          token,
+        }),
+        {
+          status: token === 'invalid-token' ? 401 : 200,
+          headers: { 'Content-Type': 'application/json' },
+        },
       )
     }
 
@@ -832,15 +840,14 @@ Deno.test(
   },
 )
 
-Deno.test('proxy: OAuth WS dial mints a ticket and replaces token', async () => {
+Deno.test('proxy: OAuth WS dial without an explicit token mints a ticket', async () => {
   const target = startOauthTarget()
   const proxy = await startProxy()
   try {
     const { cookie } = await oauthLogin(proxy.url, target.url)
 
     // 代理向 gateway mint ticket（Bearer 认证）后以 ?ticket= 拨号 WS。
-    // 浏览器 URL 带 ?token=，但 OAuth 会话存在时代理剔除 token、换 ticket。
-    const wsUrl = `${proxy.url.replace(/^http/, 'ws')}/api/ws?token=browser-token&target=${encodeURIComponent(target.url)}`
+    const wsUrl = `${proxy.url.replace(/^http/, 'ws')}/api/ws?target=${encodeURIComponent(target.url)}&token=`
     const ws = new WebSocket(wsUrl, { headers: { cookie } })
 
     const first = await new Promise<string>((resolve, reject) => {
@@ -856,7 +863,6 @@ Deno.test('proxy: OAuth WS dial mints a ticket and replaces token', async () => 
       }
     })
 
-    // ticket 生效、浏览器 token 被剔除（gated gateway 只认 ticket）。
     assertEquals(first, 'ticket=ticket-0 token=none')
     assertEquals(target.authHeaders.length, 1)
     assertEquals(target.authHeaders[0], 'Bearer access-oauth-1')
@@ -866,6 +872,101 @@ Deno.test('proxy: OAuth WS dial mints a ticket and replaces token', async () => 
     await target.close()
   }
 })
+
+Deno.test(
+  'proxy: an explicit token wins over OAuth or password sessions on REST, media and WS',
+  async () => {
+    const target = startOauthTarget()
+    const proxy = await startProxy()
+    try {
+      const { cookie: oauthCookie } = await oauthLogin(proxy.url, target.url)
+      const passwordCookie = `${passwordSessionCookieName(target.url)}=${encodeJarCookie(
+        target.url,
+        {
+          target: target.url,
+          cookieHeader: 'hermes_session_at=stale-password-at',
+          provider: 'basic',
+          username: 'alice',
+          createdAt: Date.now(),
+        },
+      )}`
+      const query = new URLSearchParams({ target: target.url, token: 'explicit-token' })
+
+      for (const cookie of [
+        oauthCookie,
+        passwordCookie,
+        `${oauthCookie}; ${passwordCookie}`,
+      ]) {
+        const rest = await fetch(`${proxy.url}/api/echo`, {
+          headers: {
+            cookie,
+            'x-hermes-target': target.url,
+            'x-hermes-session-token': 'explicit-token',
+          },
+        })
+        assertEquals(await rest.json(), {
+          auth: null,
+          cookie: null,
+          token: 'explicit-token',
+        })
+        assertEquals(rest.headers.getSetCookie(), [])
+
+        const media = await fetch(
+          `${proxy.url}/api/proxy/media-stream?${query}&path=%2Fa.ogg`,
+          {
+            headers: { cookie },
+          },
+        )
+        assertEquals(await media.json(), {
+          auth: null,
+          cookie: null,
+          token: 'explicit-token',
+        })
+        assertEquals(media.headers.getSetCookie(), [])
+
+        const ws = new WebSocket(
+          `${proxy.url.replace(/^http/, 'ws')}/api/ws?${query}`,
+          {
+            headers: { cookie },
+          },
+        )
+        try {
+          const first = await new Promise<string>((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('ws token timeout')), 5000)
+            ws.onmessage = (event) => {
+              clearTimeout(timer)
+              resolve(String(event.data))
+            }
+            ws.onerror = () => {
+              clearTimeout(timer)
+              reject(new Error('ws token error'))
+            }
+          })
+          assertEquals(first, 'ticket=none token=explicit-token')
+        } finally {
+          ws.close()
+        }
+      }
+      assertEquals(target.tickets, [])
+      const rejected = await fetch(`${proxy.url}/api/echo`, {
+        headers: {
+          cookie: `${oauthCookie}; ${passwordCookie}`,
+          'x-hermes-target': target.url,
+          'x-hermes-session-token': 'invalid-token',
+        },
+      })
+      assertEquals(rejected.status, 401)
+      assertEquals(await rejected.json(), {
+        auth: null,
+        cookie: null,
+        token: 'invalid-token',
+      })
+    } finally {
+      await proxy.close()
+      await target.close()
+    }
+  },
+)
 
 Deno.test(
   'proxy: OAuth WS dial refresh writes new cookie via 101 response (ADR-0023)',

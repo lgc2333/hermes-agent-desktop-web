@@ -187,7 +187,7 @@ describe('buildWebBridge / installWebBridge', () => {
       captured!.dispatchEvent(new Event('change'))
 
       await expect(pending).resolves.toEqual([
-        expect.stringMatching(/^web-blob:\/\/attach\/\d+\/note\.txt$/),
+        expect.stringMatching(/^web-blob:\/\/attach\/[a-f0-9]{32}\/note\.txt$/),
       ])
     } finally {
       spy.mockRestore()
@@ -478,6 +478,151 @@ describe('browser virtual blob files (ADR-0020: saveImageBuffer/saveClipboardIma
       `${window.location.origin}/api/fs/read-data-url?path=%2Frepo%2Fa.png`,
     )
     vi.unstubAllGlobals()
+  })
+
+  it('uploads a selected File as multipart to the session owner, not the primary', async () => {
+    upsertConnection({
+      ...getPrimaryConnection(),
+      id: 'upload-owner',
+      url: 'https://upload.example/prefix/',
+      authMode: 'token',
+      token: 'upload-token',
+    })
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ detail: 'Upload needs one file part' }, { status: 400 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({ path: '/staged/a.wav', mime_type: 'audio/wav' }),
+      )
+    const append = vi.spyOn(FormData.prototype, 'append')
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const bridge = makeBridge()
+      const file = new File(['original bytes'], 'a.wav', { type: 'audio/wav' })
+      const filePath = await bridge.saveImageFile!(file, file.name)
+      await expect(
+        bridge.uploadLocalFile!({
+          connectionId: 'upload-owner',
+          profile: 'agent+review',
+          filePath,
+          filename: file.name,
+          path: '/api/chat/media-upload',
+        }),
+      ).resolves.toEqual({ path: '/staged/a.wav', mime_type: 'audio/wav' })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      for (const [url, init] of fetchMock.mock.calls) {
+        expect(url).toBe(
+          `${window.location.origin}/api/chat/media-upload?profile=agent%2Breview`,
+        )
+        expect(init).toMatchObject({
+          credentials: 'include',
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            'X-Hermes-Target': 'https://upload.example/prefix',
+            'X-Hermes-Session-Token': 'upload-token',
+          },
+        })
+        expect(init?.headers).not.toHaveProperty('Content-Type')
+      }
+      expect((fetchMock.mock.calls[0][1]?.body as FormData).has('file')).toBe(false)
+      const uploaded = (fetchMock.mock.calls[1][1]?.body as FormData).get('file')
+      expect(uploaded).toMatchObject({
+        name: 'a.wav',
+        type: 'audio/wav',
+        size: file.size,
+      })
+      expect(append.mock.calls[0][1]).toBe(file)
+    } finally {
+      append.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each([
+    '/etc/notes.png',
+    'file:///repo/a.png',
+    'https://other.example/a.png',
+    'web-blob://attach/999/a.png',
+  ])(
+    'never resolves an unregistered upload source as a gateway read: %s',
+    async (filePath) => {
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+      try {
+        const bridge = makeBridge()
+        await expect(
+          bridge.uploadLocalFile!({
+            filePath,
+            filename: 'a.png',
+            path: '/api/chat/image-upload',
+          }),
+        ).rejects.toThrow(/browser attachment/i)
+        expect(fetchMock).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    },
+  )
+
+  it('does not turn stale virtual paths into gateway reads in the legacy reader', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const bridge = makeBridge()
+      await expect(
+        bridge.readFileDataUrlForAttach!('web-blob://attach/stale/a.png'),
+      ).resolves.toBe('')
+      expect(fetchMock).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps the inline data_url fallback on its specified gateway and profile', async () => {
+    upsertConnection({
+      ...getPrimaryConnection(),
+      id: 'inline-owner',
+      url: 'https://inline.example',
+      authMode: 'oauth',
+      token: '',
+    })
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ path: '/staged/a.png' }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const bridge = makeBridge()
+      const body = { data_url: 'data:image/png;base64,AQID', filename: 'a.png' }
+      const request = {
+        connectionId: 'inline-owner',
+        profile: 'review',
+        method: 'POST',
+        path: '/api/chat/image-upload',
+        body,
+      }
+      await expect(bridge.api(request)).resolves.toEqual({ path: '/staged/a.png' })
+      await expect(
+        bridge.api({ ...request, connectionId: 'deleted-owner' }),
+      ).rejects.toThrow('No connection with id')
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+        `${window.location.origin}/api/chat/image-upload?profile=review`,
+        expect.objectContaining({
+          credentials: 'include',
+          method: 'POST',
+          redirect: 'error',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Hermes-Target': 'https://inline.example',
+          },
+          body: JSON.stringify(body),
+        }),
+      )
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('saveImageBuffer accepts ArrayBuffer input', async () => {

@@ -85,7 +85,7 @@ describe('connection registry (ADR-0002: credentials in browser)', () => {
 
     const switched = setPrimaryConnection('a')
     expect(switched.primary).toBe('a')
-    // 只改 primary：lastUsed 由渲染层成功切换后单独记（store/connections.ts:176-190）。
+    // 只改 primary：lastUsed 由渲染层成功切换后单独记（store/connections.ts）。
     expect(switched.lastUsed).toBe(DEFAULT_CONNECTION_ID)
 
     // 隐式 local 始终可解析。
@@ -215,7 +215,7 @@ describe('launch mode + last used', () => {
     })
 
     expect(setLastUsedConnection('prod').lastUsed).toBe('prod')
-    // 未知 id 抛错（上游 connection-registry.ts:1570-1576 同款）。
+    // 未知 id 抛错（上游 connection-registry.ts 的 setLastUsedConnection 同款）。
     expect(() => setLastUsedConnection('ghost')).toThrow(
       /No connection with id "ghost"\./,
     )

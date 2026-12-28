@@ -353,7 +353,8 @@ export async function probeAuthProviders(
   const proxy = proxyBaseUrl()
 
   try {
-    const res = await proxyFetch(`${proxy}/api/auth/providers`, {
+    const res = await fetch(`${proxy}/api/auth/providers`, {
+      credentials: 'omit',
       headers: { 'X-Hermes-Target': normalizeTargetUrl(remoteUrl) },
     })
     if (!res.ok) {
@@ -373,12 +374,13 @@ export async function probeAuthProviders(
     }
 
     return json.providers
+      .filter((p) => p && typeof p === 'object')
       .map((p) => ({
         name: String(p.name ?? ''),
         displayName: String(p.display_name ?? p.name ?? ''),
         supportsPassword: Boolean(p.supports_password),
       }))
-      .filter((p) => p.name)
+      .filter((p) => p.name && p.name !== 'session-token')
   } catch {
     return null
   }

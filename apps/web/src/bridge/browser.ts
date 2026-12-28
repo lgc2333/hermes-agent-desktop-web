@@ -197,8 +197,8 @@ export class BrowserAdapter {
    * 虚拟路径 → File 引用（ADR-0020：拖入文件保留引用，零常驻字节，
    *  随用随读 arrayBuffer() 瞬态 b64 读完即弃；页面消亡即清）。
    */
-  static readonly blobFiles = new Map<string, File>()
-  static nextBlobId = 0
+  private readonly blobFiles = new Map<string, File>()
+  private readonly storedBlobs = new Map<string, { key: string; type: string }>()
 
   /**
    * VS Code Marketplace 主题供应商（vscode-marketplace.ts，浏览器直连官方
@@ -827,7 +827,7 @@ export class BrowserAdapter {
   //   - 纯内存字节（粘贴图片 / HTML 预览拼接）→ OPFS web-blobs/ 目录落盘
   //     （页面载入初始化清空，无 TTL）；读时 getFile() 瞬态进 b64。
   // 虚拟路径统一 web-blob://attach/<id>/<name>：<id> 仅 Web 内部存储身份
-  // （blobFiles Map / OPFS 扁平键唯一），真实文件名永远落在末段——渲染层的
+  // （只查已登记路径，不把路径解释成 OPFS 文件名），真实文件名永远落在末段——渲染层的
   // pathLabel / imageFilenameFromPath 取 basename 即得干净文件名，不把 <id>
   // 泄漏进上传到 gateway 的 name / filename（桌面端无此前缀）。
 
@@ -837,16 +837,20 @@ export class BrowserAdapter {
    */
   async saveImageFile(blob: Blob, name: string): Promise<string> {
     try {
-      const id = ++BrowserAdapter.nextBlobId
+      // A stale handle must not resolve to a same-named file after reload or in another tab.
+      const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) =>
+        n.toString(16).padStart(8, '0'),
+      ).join('')
       const safeName = sanitizeBlobName(name)
-      // 分隔符用 '/'：打散到独立路径段，pathLabel / imageFilenameFromPath 取
-      // basename 得到干净文件名（<id> 不污染上传名）；OPFS 扁平键仍用 <id>-<name>。
+      // basename 保留干净文件名；OPFS 扁平键从登记项读取，不解析调用方路径。
       const path = `web-blob://attach/${id}/${safeName}`
 
       if (blob instanceof File) {
-        BrowserAdapter.blobFiles.set(path, blob)
+        this.blobFiles.set(path, blob)
       } else {
-        await this.blobStore.write(`${id}-${safeName}`, blob)
+        const key = `${id}-${safeName}`
+        await this.blobStore.write(key, blob)
+        this.storedBlobs.set(path, { key, type: blob.type })
       }
 
       return path
@@ -899,43 +903,35 @@ export class BrowserAdapter {
 
   /** 释放虚拟附件字节：File → Map.delete；OPFS → remove()。 */
   async releaseBlobFile(filePath: string): Promise<void> {
-    if (BrowserAdapter.blobFiles.delete(filePath)) {
-      return
-    }
-
-    const name = blobNameFromPath(filePath)
-
-    if (name) {
-      await this.blobStore.remove(name).catch(() => undefined)
+    this.blobFiles.delete(filePath)
+    const entry = this.storedBlobs.get(filePath)
+    if (entry) {
+      this.storedBlobs.delete(filePath)
+      await this.blobStore.remove(entry.key).catch(() => undefined)
     }
   }
 
-  /**
-   * 虚拟路径命中返回 dataURL（File 瞬态 b64 / OPFS getFile 瞬态 b64）；
-   *  非虚拟路径返回 ''（adapter 组合层 fallback 到 gateway REST）。
-   */
+  /** Only exact, live handles issued by saveImageFile may read browser attachment bytes. */
+  async readAttachmentBlob(filePath: string): Promise<Blob | null> {
+    const file = this.blobFiles.get(filePath)
+    if (file) return file
+    const entry = this.storedBlobs.get(filePath)
+    if (!entry) return null
+    const blob = await this.blobStore.read(entry.key).catch(() => null)
+    if (!blob || this.storedBlobs.get(filePath) !== entry) return null
+    // OPFS returns a File whose MIME may have been inferred from its name.
+    return blob.type === entry.type ? blob : blob.slice(0, blob.size, entry.type)
+  }
+
+  /** Legacy preview/data_url consumers use the same browser attachment handles. */
   async readFileDataUrl(filePath: string): Promise<string> {
     try {
-      const file = BrowserAdapter.blobFiles.get(filePath)
-
-      if (file) {
-        return await blobToDataUrl(file)
-      }
-
-      const name = blobNameFromPath(filePath)
-
-      if (name) {
-        const blob = await this.blobStore.read(name)
-
-        if (blob) {
-          return await blobToDataUrl(blob)
-        }
-      }
+      const blob = await this.readAttachmentBlob(filePath)
+      return blob ? await blobToDataUrl(blob) : ''
     } catch {
       // 读失败按未命中处理（与桌面取不到返回空一致）。
+      return ''
     }
-
-    return ''
   }
 
   /**
@@ -974,7 +970,7 @@ export class BrowserAdapter {
 }
 
 /** FileReader 读 Blob 为 data URL。 */
-function blobToDataUrl(blob: Blob): Promise<string> {
+export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result ?? ''))
@@ -1013,14 +1009,9 @@ function sanitizeBlobName(name: string): string {
   )
 }
 
-/**
- * 从虚拟路径提取 OPFS 扁平文件名（web-blob://attach/<id>/<name> → <id>-<name>，
- *  与 saveImageFile 的 OPFS 写键一致）；非虚拟路径返回 ''。
- */
-function blobNameFromPath(path: string): string {
-  const prefix = 'web-blob://attach/'
-
-  return path.startsWith(prefix) ? path.slice(prefix.length).replace('/', '-') : ''
+/** Browser-only paths must never fall through to the gateway's filesystem. */
+export function isBrowserBlobPath(path: string): boolean {
+  return /^web-blob:/i.test(path)
 }
 
 interface BatteryLike {

@@ -20,12 +20,20 @@ export const DEFAULT_CONNECTION_ID = 'local'
 export interface WebConnectionRecord {
   id: string
   label: string
+  description?: string
   kind: 'cloud' | 'local' | 'remote' | 'ssh'
   /** Gateway base URL, e.g. http://127.0.0.1:5180 */
   url: string
   authMode: 'oauth' | 'token'
   /** Static session token (token auth mode). Stored in the browser only. */
   token: string
+}
+
+/** Mirror the SSH machine note in Desktop's electron/machine-notes.ts. */
+export function normalizeConnectionDescription(value?: string): string {
+  return typeof value === 'string'
+    ? Array.from(value.replace(/\s+/g, ' ').trim()).slice(0, 200).join('').trim()
+    : ''
 }
 
 export interface WebConnectionsStore {
@@ -173,7 +181,7 @@ export function removeConnection(id: string): WebConnectionsStore {
     registry.primary = registry.connections[0]?.id ?? DEFAULT_CONNECTION_ID
   }
 
-  // 上游同款（connection-registry.ts:1555）：删掉 lastUsed 指向的连接时回落 primary。
+  // 与上游 connection-registry.ts 一致：删掉 lastUsed 指向的连接时回落 primary。
   if (registry.lastUsed === id) {
     registry.lastUsed = registry.primary
   }
@@ -217,9 +225,8 @@ export function requireFileConnection(id?: null | string): WebConnectionRecord {
 
 /**
  * 切换 primary。**只改 primary**（上游 `setPrimaryConnection`
- * connection-registry.ts:1560-1566 同款）：`lastUsed` 由渲染层在成功切换后
- * 单独调 `setLastUsed` 记录（store/connections.ts:284-295），不在这里代劳。
- * 未知 id 抛错（上游同款），调用点都有 try/catch（connections-registry.tsx:444）。
+ * connection-registry.ts 同款）：`lastUsed` 由渲染层在成功切换后
+ * 单独调 `setLastUsed` 记录（store/connections.ts），不在这里代劳。未知 id 抛错。
  */
 export function setPrimaryConnection(id: string): WebConnectionsStore {
   if (!hasConnection(id)) {
@@ -249,8 +256,8 @@ export function setLaunchMode(mode: string): WebConnectionsStore {
 
 /**
  * 记下最近成功打开的连接（`launchMode='last-used'` 的落点）。未知 id 抛错
- * （上游 `setLastUsedConnection` connection-registry.ts:1570-1576 同款）；
- * 渲染层调用点本就吞错（store/connections.ts:284-295），不会把成功切换判成失败。
+ * （上游 `setLastUsedConnection` connection-registry.ts 同款）；
+ * 渲染层调用点本就吞错（store/connections.ts），不会把成功切换判成失败。
  */
 export function setLastUsedConnection(id: string): WebConnectionsStore {
   if (!hasConnection(id)) {

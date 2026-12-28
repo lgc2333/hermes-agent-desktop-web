@@ -6,6 +6,8 @@ import fs from 'node:fs'
 import { createRequire } from 'node:module'
 
 import { webVersionString } from './scripts/build-version.mjs'
+import { assistantUiPatches } from '../../vendor/hermes-desktop/scripts/assistant-ui-patches.mjs'
+import { rewriteNotProseSelector } from '../../vendor/hermes-desktop/scripts/rewrite-not-prose'
 
 // The web app builds the vendored desktop renderer directly (no fork):
 //   vendor/hermes-desktop/src  → aliased as '@'
@@ -52,7 +54,7 @@ export default defineConfig(({ command }) => ({
   // Vendor's public/ (icons, sprites) served as our public dir —
   // no copy to reconcile after a subtree pull.
   publicDir: path.join(vendorDesktop, 'public'),
-  plugins: [react(), tailwindcss()],
+  plugins: [assistantUiPatches(), react(), tailwindcss(), rewriteNotProseSelector()],
   // ADR-0026：构建期注入客户端版本标识（项目版本 + 上游同步点）。
   define: {
     __HERMES_WEB_VERSION__: JSON.stringify(webVersionString(import.meta.dirname)),
@@ -65,6 +67,10 @@ export default defineConfig(({ command }) => ({
   },
   resolve: {
     alias: {
+      '@radix-ui/react-focus-guards': path.join(
+        vendorDesktop,
+        'src/lib/radix-focus-guards.tsx',
+      ),
       // Same debug counters wiring as upstream (dev-only.ts / noop in build).
       '@/debug/dev-only':
         command === 'serve'
@@ -85,6 +91,7 @@ export default defineConfig(({ command }) => ({
   // alone the dep scanner would prebundle the `?raw` IIFE at first use and
   // break the raw-text transform (mirrors vendored optimizeDeps.exclude).
   optimizeDeps: {
+    rolldownOptions: { plugins: [assistantUiPatches()] },
     exclude: [
       'driver.js',
       'driver.js/dist/driver.js.iife.js',
