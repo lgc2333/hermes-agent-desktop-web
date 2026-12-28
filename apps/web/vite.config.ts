@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'node:path'
 import fs from 'node:fs'
+import process from 'node:process'
 import { createRequire } from 'node:module'
 
 import { webVersionString } from './scripts/build-version.mjs'
@@ -103,6 +104,15 @@ export default defineConfig(({ command }) => ({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
+    proxy: process.env.WEB_DEV_PROXY_URL
+      ? {
+          '^/(api|auth)/': {
+            target: process.env.WEB_DEV_PROXY_URL,
+            changeOrigin: false,
+            ws: true,
+          },
+        }
+      : undefined,
     fs: { allow: fsAllow },
     // Windows: pnpm drops .package.json.*.tmpdir dirs under the app root;
     // chokidar watching them crashes vite with EBUSY when they get removed.

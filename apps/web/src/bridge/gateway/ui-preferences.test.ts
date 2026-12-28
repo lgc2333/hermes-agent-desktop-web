@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { loadRegistry } from '../registry'
+import { getPrimaryConnection, loadRegistry, upsertConnection } from '../registry'
 import { createWebUiPreferences } from './ui-preferences'
 
 function jsonResponse(status: number, body: unknown): Response {
@@ -23,6 +23,7 @@ describe('createWebUiPreferences (gateway /api/ui-preferences 代理读写)', ()
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -56,6 +57,41 @@ describe('createWebUiPreferences (gateway /api/ui-preferences 代理读写)', ()
     await expect(createWebUiPreferences().read()).rejects.toThrow(/404/)
   })
 
+  it('keeps local values and stops retrying a missing endpoint only for that gateway', async () => {
+    vi.useFakeTimers()
+    window.localStorage.setItem('hermes:theme', 'dark')
+    const prefs = createWebUiPreferences()
+    const changed = vi.fn()
+    const stop = prefs.onChanged!(changed)
+    try {
+      fetchMock.mockResolvedValueOnce(jsonResponse(404, { detail: 'Not Found' }))
+      await expect(prefs.read()).rejects.toThrow(/404/)
+      await expect(prefs.read()).rejects.toThrow(/404/)
+      await expect(prefs.write({ values: {} })).rejects.toThrow(/404/)
+      window.dispatchEvent(new Event('focus'))
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(changed).not.toHaveBeenCalled()
+      expect(window.localStorage.getItem('hermes:theme')).toBe('dark')
+
+      upsertConnection({ ...getPrimaryConnection(), url: 'https://other.example' })
+      fetchMock.mockResolvedValueOnce(jsonResponse(200, snapshot))
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(changed).toHaveBeenCalledWith(snapshot)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      stop()
+    }
+  })
+
+  it.each([401, 403, 503])('retries after HTTP %s', async (status) => {
+    const prefs = createWebUiPreferences()
+    fetchMock.mockResolvedValueOnce(jsonResponse(status, { detail: 'retry' }))
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, snapshot))
+    await expect(prefs.read()).rejects.toThrow(String(status))
+    await expect(prefs.read()).resolves.toEqual(snapshot)
+  })
+
   it('onChanged polls on visibility and unsubscribes cleanly', async () => {
     vi.useFakeTimers()
     fetchMock.mockResolvedValue(jsonResponse(200, snapshot))
@@ -68,6 +104,5 @@ describe('createWebUiPreferences (gateway /api/ui-preferences 代理读写)', ()
     stop()
     await vi.advanceTimersByTimeAsync(20_000)
     expect(changes).toEqual([snapshot])
-    vi.useRealTimers()
   })
 })

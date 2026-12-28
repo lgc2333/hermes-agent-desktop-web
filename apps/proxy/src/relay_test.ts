@@ -47,6 +47,97 @@ Deno.test('relayRest: only forwards the selected gateway cookie jar', async () =
   }
 })
 
+Deno.test(
+  'relayRest: decoded JSON never carries stale gateway gzip metadata',
+  async () => {
+    const data = { message: 'session'.repeat(512) }
+    const upstream = Deno.serve(
+      { hostname: '127.0.0.1', port: 0, onListen: () => {} },
+      (req) => {
+        const json = Response.json(data)
+        if (req.headers.get('accept-encoding') === 'identity') return json
+        return new Response(json.body!.pipeThrough(new CompressionStream('gzip')), {
+          headers: { 'content-encoding': 'gzip', 'content-type': 'application/json' },
+        })
+      },
+    )
+    try {
+      const target = `http://127.0.0.1:${upstream.addr.port}`
+      const req = new Request('http://proxy/api/status', {
+        headers: { 'accept-encoding': 'gzip, deflate, br, zstd' },
+      })
+      const res = await relayRest(req, target)
+      assertEquals(await res.json(), data)
+      assertEquals(res.headers.get('content-encoding'), null)
+    } finally {
+      await upstream.shutdown()
+    }
+  },
+)
+
+Deno.test('relayRest: only same-origin cookie writes reach the dashboard', async () => {
+  let calls = 0
+  const upstream = Deno.serve(
+    { hostname: '127.0.0.1', port: 0, onListen: () => {} },
+    (req) => {
+      calls++
+      return Response.json({
+        origin: req.headers.get('origin'),
+        forwardedHost: req.headers.get('x-forwarded-host'),
+        forwardedProto: req.headers.get('x-forwarded-proto'),
+        hasCookie: req.headers.has('cookie'),
+      })
+    },
+  )
+  try {
+    const dashboard = `http://127.0.0.1:${upstream.addr.port}`
+    const target = `${dashboard}/prefix`
+    const url = 'http://web.example/api/sessions/owner-backfill'
+    const send = (headers: Record<string, string>, method = 'POST') =>
+      relayRest(new Request(url, { method, headers }), target, { cookie: 'sid=test' })
+    const browser = {
+      origin: 'https://web.example',
+      'sec-fetch-site': 'same-origin',
+      'x-forwarded-proto': 'https',
+      'x-forwarded-host': 'untrusted.example',
+    }
+    const disallowed: Record<string, string>[] = [
+      {},
+      { ...browser, origin: 'null' },
+      { ...browser, origin: 'https://sibling.example' },
+      { ...browser, origin: 'https://web.example:9443' },
+      { ...browser, origin: 'http://web.example' },
+      { ...browser, origin: 'https://untrusted.example' },
+      { ...browser, 'sec-fetch-site': 'same-site' },
+      { ...browser, 'sec-fetch-site': 'cross-site' },
+    ]
+    for (const headers of disallowed) {
+      const refused = await send(headers)
+      assertEquals(refused.status, 403)
+      await refused.body?.cancel()
+    }
+    assertEquals(calls, 0)
+    for (const method of ['POST', 'PATCH', 'PUT', 'DELETE']) {
+      const res = await send(browser, method)
+      assertEquals(await res.json(), {
+        origin: dashboard,
+        forwardedHost: null,
+        forwardedProto: null,
+        hasCookie: true,
+      })
+    }
+    const direct = await send({ origin: 'http://web.example' })
+    assertEquals((await direct.json()).origin, dashboard)
+    const token = await relayRest(
+      new Request(url, { method: 'POST', headers: browser }),
+      target,
+    )
+    assertEquals((await token.json()).origin, browser.origin)
+  } finally {
+    await upstream.shutdown()
+  }
+})
+
 Deno.test('targetAllowed: empty allowlist allows everything', () => {
   assertEquals(targetAllowed('http://127.0.0.1:5180', []), true)
   assertEquals(targetAllowed('https://gw.example.com', []), true)

@@ -183,6 +183,19 @@ export function collectSetCookies(headers: Headers): string[] {
   return out
 }
 
+// Match the browser to this proxy before translating a password-session write
+// to the dashboard's origin. The reverse proxy must preserve Host and set
+// X-Forwarded-Proto at TLS termination. Never take a host from forwarded headers.
+function sameOriginWrite(request: Request): boolean {
+  const site = request.headers.get('sec-fetch-site')
+  if (site !== null && site !== 'same-origin') return false
+  const url = new URL(request.url)
+  const proto = request.headers.get('x-forwarded-proto')
+  if (proto === 'https') url.protocol = 'https:'
+  else if (proto !== null && `${proto}:` !== url.protocol) return false
+  return request.headers.get('origin') === url.origin
+}
+
 export async function relayRest(
   request: Request,
   target: string,
@@ -195,11 +208,28 @@ export async function relayRest(
     }
   })
 
+  // Deno fetch decodes gzip/br but retains Content-Encoding. Request identity
+  // so the body and headers stay paired; the browser-facing hop can compress.
+  headers.set('accept-encoding', 'identity')
+
   if (opts.bearer) {
     headers.set('authorization', `Bearer ${opts.bearer}`)
     headers.delete('x-hermes-session-token')
   }
   if (opts.cookie) {
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method)) {
+      if (!sameOriginWrite(request)) {
+        return Response.json(
+          { detail: 'Cookie writes must come from the web app’s own origin.' },
+          { status: 403 },
+        )
+      }
+      headers.set('origin', new URL(target).origin)
+      headers.delete('referer')
+      headers.delete('forwarded')
+      headers.delete('x-forwarded-host')
+      headers.delete('x-forwarded-proto')
+    }
     headers.set('cookie', opts.cookie)
     headers.delete('x-hermes-session-token')
   }
