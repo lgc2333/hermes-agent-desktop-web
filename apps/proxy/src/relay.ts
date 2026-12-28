@@ -191,8 +191,13 @@ function sameOriginWrite(request: Request): boolean {
   if (site !== null && site !== 'same-origin') return false
   const url = new URL(request.url)
   const proto = request.headers.get('x-forwarded-proto')
-  if (proto === 'https') url.protocol = 'https:'
-  else if (proto !== null && `${proto}:` !== url.protocol) return false
+  if (proto === 'https' && url.protocol === 'http:') {
+    // HTTP URL parsing drops an explicit :80, but HTTPS must keep it.
+    const host = request.headers.get('host')?.toLowerCase()
+    const explicitPort80 = !url.port && host === `${url.hostname}:80`
+    url.protocol = 'https:'
+    if (explicitPort80) url.port = '80'
+  } else if (proto !== null && `${proto}:` !== url.protocol) return false
   return request.headers.get('origin') === url.origin
 }
 

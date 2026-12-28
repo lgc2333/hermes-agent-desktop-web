@@ -106,6 +106,7 @@ Deno.test('relayRest: only same-origin cookie writes reach the dashboard', async
       { ...browser, origin: 'null' },
       { ...browser, origin: 'https://sibling.example' },
       { ...browser, origin: 'https://web.example:9443' },
+      { ...browser, host: 'web.example:80' },
       { ...browser, origin: 'http://web.example' },
       { ...browser, origin: 'https://untrusted.example' },
       { ...browser, 'sec-fetch-site': 'same-site' },
@@ -128,6 +129,12 @@ Deno.test('relayRest: only same-origin cookie writes reach the dashboard', async
     }
     const direct = await send({ origin: 'http://web.example' })
     assertEquals((await direct.json()).origin, dashboard)
+    const forwarded = await send({
+      ...browser,
+      host: 'web.example:80',
+      origin: 'https://web.example:80',
+    })
+    assertEquals((await forwarded.json()).origin, dashboard)
     const token = await relayRest(
       new Request(url, { method: 'POST', headers: browser }),
       target,
