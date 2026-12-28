@@ -66,7 +66,7 @@ pnpm dev:remote  # 连接你自己的 gateway
 
 **移动端体验怎么样？**
 
-只能说**凑合能用**，用不爽，操作别扭。毕竟 Hermes Desktop 的界面布局和操作逻辑本就不适合触屏移动端。但是在我的视角看来，比起用那些用户体验实在不太行的项目，这种体验足够了。
+只能说**凑合能用**，毕竟 Hermes Desktop 的布局和操作本就不适合触屏。现在手机上可以直接用官方的 [Hermes Mobile](https://hermesagent.com/mobile)，支持 iOS 和 Android。
 
 **为什么无法完成 OAuth 登录？**
 

@@ -66,7 +66,7 @@ pnpm dev:remote  # connect to your own gateway
 
 **How's the mobile experience?**
 
-It's only _just about usable_: awkward and not especially pleasant. The Hermes Desktop layout and interaction model were never designed for touch devices. Still, compared with projects whose user experience is not very good, I consider this experience sufficient.
+It's _just about usable_. Hermes Desktop wasn't designed for touchscreens. On iOS and Android, you can now use the official [Hermes Mobile](https://hermesagent.com/mobile) app instead.
 
 **Why can't I complete OAuth login?**
 
