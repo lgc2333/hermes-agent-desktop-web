@@ -1,7 +1,7 @@
 {
   "name": "@hermes-web/web",
   "type": "module",
-  "version": "0.4.44",
+  "version": "0.5.0",
   "upstream": {
     "ref": "v1.1.2",
     "commit": "d8778557d325ba4ad5c7da02ec9717c7e7b72e66"
